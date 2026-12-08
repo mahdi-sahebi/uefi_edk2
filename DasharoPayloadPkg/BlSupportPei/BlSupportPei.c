@@ -867,8 +867,8 @@ BlPeiEntryPoint (
   );
 
 
-  // Report lower 640KB of RAM.
-  // Mark memory as reserved to keep coreboot header in place.
+  // Keep the coreboot header page reserved; expose the remaining conventional
+  // memory below 1MB as tested system memory, matching the coreboot map.
   //
   BuildResourceDescriptorHob (
     EFI_RESOURCE_MEMORY_RESERVED,
@@ -895,6 +895,7 @@ BlPeiEntryPoint (
     (
     EFI_RESOURCE_ATTRIBUTE_PRESENT |
     EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
+    EFI_RESOURCE_ATTRIBUTE_TESTED |
     EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_COMBINEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_THROUGH_CACHEABLE |
