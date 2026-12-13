@@ -6,6 +6,45 @@ captures and current `feature/dxe-log` source. The porting history and ROM
 map are in [g4del_porting_and_debugging.md](g4del_porting_and_debugging.md);
 the original text capture is analyzed in [1405_07_29.md](1405_07_29.md).
 
+## Newer board capture — 2026-11-22
+
+The screenshots reach DXE dispatch and BDS, then stop at the preboot
+diagnostics gate. PHIT free-memory bounds pass; the HOB-list check is the only
+failure, and the screen waits for the one-time `B` override or `R` rerun. The
+provided SOL file ends at SEC entry, but its filesystem time (14:29 +04)
+predates the screenshots (14:38–14:47 +04); it is incomplete or from a
+different capture and does not show where the screenshot run stopped. Shell
+and OS handoff were not observed. See the
+[capture analysis](../../../../../../doc/g4del_latest_capture_2026-11-22.md)
+for the screenshot sequence, USB inventory, evidence limits, and next capture
+requirements. The follow-up HOB values are written directly to the DXE UART
+with a `[GX-HOB]` prefix; this instrumentation does not alter the validation
+result or boot flow.
+
+## Shell gate diagnosis — 2026-11-23
+
+The 2026-11-22 dashboard screenshot still showed the required HOB check
+failing and waited for `B`/`R`. Source tracing found that
+`GxRunPrebootDiagnostics()` was called before Shell registration and waited
+indefinitely on a failed required check. This explains why the Shell was not
+executed; the capture does not establish that malformed HOB data prevented
+Shell execution. The preboot dashboard now retains and logs the failure but
+continues automatically to Shell registration and BDS. The HOB validator is
+unchanged.
+
+Boot diagnostics now log BootOrder entry numbers, Boot#### paths and statuses,
+each expanded device path candidate, file-read result/size/authentication
+status, and invalid PE header rejection. Detailed DXE image loading trace is
+enabled for Boot Manager loads, including image authentication, PE/COFF load
+result, and final status; verbose OS image records are serial-only to keep VGA
+readable. The SOL files in the capture folder end
+before the dashboard/boot attempt and therefore cannot verify these later
+records. The integrated `make -j6` build succeeded and the resulting ROM
+contains these diagnostics (SHA-256:
+`68ffa545e390f52d1fd38cb434da2adcf6e7174341929004fd71706c8ed0a065`). Board
+verification remains pending. See the coreboot
+[Shell gate and OS boot trace report](../../../../../../doc/g4del_shell_gate_and_boot_trace_2026-11-23.md).
+
 ## Evidence boundary
 
 Raw captures remain under `/home/uefi/workspace/log/`; this report records
@@ -216,6 +255,35 @@ The next image should be tested in this order:
    first failed or incomplete checkpoint pair, rebuild and repeat. Do not
    mark menu, Shell, USB, or splash hardware operation verified until observed.
 
+## 2026-11-23 follow-up: Linux reaches ExitBootServices cleanup
+
+The later capture is in `/home/uefi/workspace/logs/1405-09-02/2/`. VGA now
+shows the Shell, manual launch of `FS0:\EFI\BOOT\BOOTX64.EFI`, a Kali/GRUB
+menu, then a `memmapped(...)` Linux image with load options beginning
+`BOOT-IMAGE=>BOOT\VMLINUZ...`. The last visible DXE EBS line is
+`OS EBS CONSOLE AND BOOT SERVICES POINTERS CLEARED`.
+
+In `CoreExitBootServices()`, that line follows successful
+`CoreTerminateMemoryMap(MapKey)`, returned ExitBootServices notifications,
+the memory protection callback, and interrupt disable. The previous Shell
+gate and initial boot-option lookup are therefore no longer the failure
+boundary. The capture proves the Linux EFI image enters ExitBootServices and
+the firmware accepts the map key, but it does not prove the function returns:
+system-table CRC recalculation, zeroing `gBS`, setting `AtRuntime`, the
+serial-only `OS EBS CORE RETURNING status=EFI_SUCCESS` marker, and the final
+return occur afterward.
+
+The corresponding SOL text file ends at early DXE checkpoint 16 and has no
+Shell or EBS records, so it is not a complete serial capture of the VGA run.
+Do not infer a Linux kernel failure or a firmware cleanup hang from the static
+GRUB splash. The next capture must include complete SOL through
+`OS EBS CORE RETURNING`; that marker distinguishes return to the Linux EFI
+stub from a stall in final firmware cleanup. If it appears, capture early
+Linux serial output and the full GRUB kernel command line to distinguish a
+kernel stall from a console/display transition. The EBS contract is specified
+in [UEFI 2.10 Boot Services](https://uefi.org/specs/UEFI/2.10/07_Services_Boot_Services.html);
+the subsequent Linux boot path is described in the [Linux EFI stub documentation](https://www.kernel.org/doc/html/latest/admin-guide/efi-stub.html).
+
 ## Additional essential checkpoint coverage
 
 See [g4del_checkpoint_coverage.md](g4del_checkpoint_coverage.md) for the subsequent
@@ -223,3 +291,39 @@ SEC/PEIM/callback/dependency/early-DXE instrumentation, runtime FMAP/config and
 FSP status additions, and the next capture interpretation guide. The earlier
 image hashes above identify the earlier build; use the new coverage report's
 validation record for the additional instrumentation.
+
+## Added EBS checkpoints for the next flash
+
+`DxeMain.c` now emits paired `[GX-EBS]` raw-UART checkpoints around loaded
+image metadata lookup, the before-exit notifications, timer shutdown, memory
+map validation, exit notifications, status-code reporting, memory-protection
+callback, debug-timer shutdown, interrupt disable, system-table pointer clear
+and CRC, Boot Services table clear, runtime-state transition, VGA restoration,
+and the successful return. It writes directly to the UART without DebugLib,
+runtime clock reads, or post-map allocation. When the preallocated VGA log
+backup exists, the same checkpoint is drawn to the pinned VGA trace row.
+
+On the next capture, the final `[GX-EBS]` line identifies the call that did
+not return. `OS EBS core returning status=EFI_SUCCESS` proves EDK2 returned
+success from ExitBootServices; after that point investigate Linux EFI-stub
+and kernel console/handoff output. A `begin` without its matching `returned`
+line identifies the callback or cleanup operation at the hang boundary.
+These checkpoints do not retry ExitBootServices or change its status or gate
+behavior.
+
+## 2026-11-23 image entry diagnostics
+
+The next image sends `OS START BEGIN`, `OS START ENTRYPOINT begin`, and
+`OS START ENTRYPOINT returned` to both serial and the pinned VGA row. Serial
+also records why DXE rejects an application before entry: repeated start,
+prior image-load failure, unsupported machine type, emulator-registration
+failure, or jump-buffer allocation failure. Existing `[GX-BOOT]` messages
+continue to report boot option path, `LoadImage()` result, and `StartImage()`
+return status. These additions only observe the existing path; they do not
+change image selection or status handling.
+
+If the entry-point begin marker appears without a return, control entered the
+application and has not returned to DXE. Pair that with `[GX-EBS]`: the final
+EBS checkpoint indicates whether the Linux EFI stub reached and completed the
+firmware handoff. A complete SOL capture remains necessary because VGA keeps
+only the current marker in each pinned row.

@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include "DxeMain.h"
 #include "Image.h"
+#include <Library/PrintLib.h>
 
 //
 // Module Globals
@@ -1164,6 +1165,9 @@ CoreLoadImageCommon (
   UINTN                      FilePathSize;
   BOOLEAN                    ImageIsFromFv;
   BOOLEAN                    ImageIsFromLoadFile;
+  BOOLEAN                    TraceImageLoad;
+  CHAR8                      GxMessage[192];
+  CHAR16                     *GxFilePathText;
 
   SecurityStatus = EFI_SUCCESS;
 
@@ -1181,6 +1185,35 @@ CoreLoadImageCommon (
   if (ParentImage == NULL) {
     DEBUG ((DEBUG_LOAD|DEBUG_ERROR, "LoadImageEx: Parent handle not an image handle\n"));
     return EFI_INVALID_PARAMETER;
+  }
+
+  // Boot-manager LoadImage calls are the OS/UEFI boot path. Trace them even
+  // when the Shell's interactive image-trace command has not been enabled.
+  TraceImageLoad = (BOOLEAN)(GxDxeIsShellLoadTraceActive () || BootPolicy);
+  if (TraceImageLoad) {
+    AsciiSPrint (GxMessage, sizeof (GxMessage),
+      "LOAD BEGIN parent=%a parent_handle=%p boot=%u source_buffer=%p source_size=%lu path=%p",
+      (ParentImage->ImageContext.PdbPointer != NULL) ? ParentImage->ImageContext.PdbPointer : "unknown",
+      ParentImageHandle, BootPolicy, SourceBuffer, (UINT64)SourceSize, FilePath);
+    GxDxeLog (GxMessage);
+    if (FilePath != NULL) {
+      GxFilePathText = ConvertDevicePathToText (FilePath, FALSE, FALSE);
+      if (GxFilePathText != NULL) {
+        GxDxeLogUnicodeData ("LOAD FILEPATH", GxFilePathText, StrSize (GxFilePathText));
+        CoreFreePool (GxFilePathText);
+      } else {
+        GxDxeLogSerialOnly ("LOAD FILEPATH conversion FAILED");
+      }
+    } else {
+      GxDxeLogSerialOnly ("LOAD FILEPATH <none>");
+    }
+    if (ParentImage->Info.FilePath != NULL) {
+      GxFilePathText = ConvertDevicePathToText (ParentImage->Info.FilePath, FALSE, FALSE);
+      if (GxFilePathText != NULL) {
+        GxDxeLogUnicodeData ("LOAD PARENT_PATH", GxFilePathText, StrSize (GxFilePathText));
+        CoreFreePool (GxFilePathText);
+      }
+    }
   }
 
   ZeroMem (&FHand, sizeof (IMAGE_FILE_HANDLE));
@@ -1201,6 +1234,10 @@ CoreLoadImageCommon (
     FHand.Source     = SourceBuffer;
     FHand.SourceSize = SourceSize;
     Status           = CoreLocateDevicePath (&gEfiDevicePathProtocolGuid, &HandleFilePath, &DeviceHandle);
+    if (TraceImageLoad) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD DEVICE_PATH resolve status=%r device=%p", Status, DeviceHandle);
+      GxDxeLogSerialOnly (GxMessage);
+    }
     if (EFI_ERROR (Status)) {
       DeviceHandle = NULL;
     }
@@ -1219,21 +1256,49 @@ CoreLoadImageCommon (
     // Try to get the image device handle by checking the match protocol.
     //
     Node   = NULL;
+    if (TraceImageLoad) {
+      GxDxeLogSerialOnly ("LOAD RESOLVE firmware-volume begin");
+    }
     Status = CoreLocateDevicePath (&gEfiFirmwareVolume2ProtocolGuid, &HandleFilePath, &DeviceHandle);
+    if (TraceImageLoad) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD RESOLVE firmware-volume status=%r device=%p", Status, DeviceHandle);
+      GxDxeLogSerialOnly (GxMessage);
+    }
     if (!EFI_ERROR (Status)) {
       ImageIsFromFv = TRUE;
     } else {
       HandleFilePath = FilePath;
+      if (TraceImageLoad) {
+        GxDxeLogSerialOnly ("LOAD RESOLVE filesystem begin");
+      }
       Status         = CoreLocateDevicePath (&gEfiSimpleFileSystemProtocolGuid, &HandleFilePath, &DeviceHandle);
+      if (TraceImageLoad) {
+        AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD RESOLVE filesystem status=%r device=%p", Status, DeviceHandle);
+        GxDxeLogSerialOnly (GxMessage);
+      }
       if (EFI_ERROR (Status)) {
         if (!BootPolicy) {
           HandleFilePath = FilePath;
+          if (TraceImageLoad) {
+            GxDxeLogSerialOnly ("LOAD RESOLVE load-file2 begin");
+          }
           Status         = CoreLocateDevicePath (&gEfiLoadFile2ProtocolGuid, &HandleFilePath, &DeviceHandle);
+          if (TraceImageLoad) {
+            AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD RESOLVE load-file2 status=%r device=%p", Status, DeviceHandle);
+            GxDxeLogSerialOnly (GxMessage);
+          }
         }
 
         if (EFI_ERROR (Status)) {
           HandleFilePath = FilePath;
+          if (TraceImageLoad) {
+            GxDxeLogSerialOnly ("LOAD RESOLVE load-file begin");
+          }
           Status         = CoreLocateDevicePath (&gEfiLoadFileProtocolGuid, &HandleFilePath, &DeviceHandle);
+          if (TraceImageLoad) {
+            AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD RESOLVE load-file status=%r device=%p", Status, DeviceHandle);
+            GxDxeLogSerialOnly (GxMessage);
+          }
           if (!EFI_ERROR (Status)) {
             ImageIsFromLoadFile = TRUE;
             Node                = HandleFilePath;
@@ -1245,12 +1310,20 @@ CoreLoadImageCommon (
     //
     // Get the source file buffer by its device path.
     //
+    if (TraceImageLoad) {
+      GxDxeLogSerialOnly ("LOAD FILE_READ begin");
+    }
     FHand.Source = GetFileBufferByFilePath (
                      BootPolicy,
                      FilePath,
                      &FHand.SourceSize,
                      &AuthenticationStatus
                      );
+    if (TraceImageLoad) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD FILE_READ return buffer=%p size=%lu auth=0x%08x",
+        FHand.Source, (UINT64)FHand.SourceSize, AuthenticationStatus);
+      GxDxeLogSerialOnly (GxMessage);
+    }
     if (FHand.Source == NULL) {
       Status = EFI_NOT_FOUND;
     } else {
@@ -1273,6 +1346,9 @@ CoreLoadImageCommon (
     //
     // Verify File Authentication through the Security2 Architectural Protocol
     //
+    if (TraceImageLoad) {
+      GxDxeLogSerialOnly ("LOAD AUTH security2 begin");
+    }
     SecurityStatus = gSecurity2->FileAuthentication (
                                    gSecurity2,
                                    OriginalFilePath,
@@ -1280,6 +1356,10 @@ CoreLoadImageCommon (
                                    FHand.SourceSize,
                                    BootPolicy
                                    );
+    if (TraceImageLoad) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD AUTH security2 status=%r", SecurityStatus);
+      GxDxeLogSerialOnly (GxMessage);
+    }
     if (!EFI_ERROR (SecurityStatus) && ImageIsFromFv) {
       //
       // When Security2 is installed, Security Architectural Protocol must be published.
@@ -1295,16 +1375,27 @@ CoreLoadImageCommon (
                                     AuthenticationStatus,
                                     OriginalFilePath
                                     );
+      if (TraceImageLoad) {
+        AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD AUTH firmware-volume status=%r", SecurityStatus);
+        GxDxeLogSerialOnly (GxMessage);
+      }
     }
   } else if ((gSecurity != NULL) && (OriginalFilePath != NULL)) {
     //
     // Verify the Authentication Status through the Security Architectural Protocol
     //
+    if (TraceImageLoad) {
+      GxDxeLogSerialOnly ("LOAD AUTH firmware begin");
+    }
     SecurityStatus = gSecurity->FileAuthenticationState (
                                   gSecurity,
                                   AuthenticationStatus,
                                   OriginalFilePath
                                   );
+    if (TraceImageLoad) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD AUTH firmware status=%r", SecurityStatus);
+      GxDxeLogSerialOnly (GxMessage);
+    }
   }
 
   //
@@ -1379,7 +1470,17 @@ CoreLoadImageCommon (
   //
   // Load the image.  If EntryPoint is Null, it will not be set.
   //
+  if (TraceImageLoad) {
+    AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD PE begin size=%lu image=%p", (UINT64)FHand.SourceSize, Image->Handle);
+    GxDxeLogSerialOnly (GxMessage);
+  }
   Status = CoreLoadPeImage (BootPolicy, &FHand, Image, DstBuffer, EntryPoint, Attribute);
+  if (TraceImageLoad) {
+    AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD PE return status=%r base=%p image_size=%lu machine=%u entry=%p",
+      Status, Image->Info.ImageBase, (UINT64)Image->Info.ImageSize, Image->Machine,
+      ((EntryPoint != NULL) && !EFI_ERROR (Status)) ? (VOID *)(UINTN)*EntryPoint : NULL);
+    GxDxeLogSerialOnly (GxMessage);
+  }
   if (EFI_ERROR (Status)) {
     if ((Status == EFI_BUFFER_TOO_SMALL) || (Status == EFI_OUT_OF_RESOURCES)) {
       if (NumberOfPages != NULL) {
@@ -1499,6 +1600,12 @@ Done:
     Image->LoadImageStatus = Status;
   }
 
+  if (TraceImageLoad) {
+    AsciiSPrint (GxMessage, sizeof (GxMessage), "LOAD DONE status=%r image=%p source_size=%lu auth=0x%08x",
+      Status, (Image != NULL) ? Image->Handle : NULL, (UINT64)FHand.SourceSize, AuthenticationStatus);
+    GxDxeLogSerialOnly (GxMessage);
+  }
+
   return Status;
 }
 
@@ -1611,15 +1718,75 @@ CoreStartImage (
   UINT64                     HandleDatabaseKey;
   UINTN                      SetJumpFlag;
   EFI_HANDLE                 Handle;
+  CHAR8                      GxMessage[256];
+  CHAR16                     *GxDevicePathText;
+  CHAR16                     *GxParentPathText;
+  LOADED_IMAGE_PRIVATE_DATA  *ParentImage;
 
   Handle = ImageHandle;
 
   Image = CoreLoadedImageInfo (ImageHandle);
+  if ((Image != NULL) && (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION)) {
+    AsciiSPrint (GxMessage, sizeof (GxMessage),
+      "OS START BEGIN app=%a handle=%p parent=%p base=%p size=%lu machine=%u entry=%p options=%u",
+      (Image->ImageContext.PdbPointer != NULL) ? Image->ImageContext.PdbPointer : "unknown",
+      ImageHandle, Image->Info.ParentHandle, Image->Info.ImageBase, (UINT64)Image->Info.ImageSize,
+      Image->Machine, Image->EntryPoint, Image->Info.LoadOptionsSize);
+    GxDxeLog (GxMessage);
+    ParentImage = (Image->Info.ParentHandle != NULL) ?
+                  CoreLoadedImageInfo (Image->Info.ParentHandle) : NULL;
+    if (ParentImage != NULL) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage),
+        "OS START PARENT handle=%p base=%p size=%lu machine=%u",
+        Image->Info.ParentHandle, ParentImage->Info.ImageBase,
+        (UINT64)ParentImage->Info.ImageSize, ParentImage->Machine);
+      GxDxeLogSerialOnly (GxMessage);
+      if (ParentImage->Info.FilePath != NULL) {
+        GxParentPathText = ConvertDevicePathToText (ParentImage->Info.FilePath, FALSE, FALSE);
+        if (GxParentPathText != NULL) {
+          GxDxeLogUnicodeData ("OS START PARENT_PATH", GxParentPathText, StrSize (GxParentPathText));
+          CoreFreePool (GxParentPathText);
+        } else {
+          GxDxeLogSerialOnly ("OS START PARENT_PATH conversion FAILED");
+        }
+      } else {
+        GxDxeLogSerialOnly ("OS START PARENT_PATH <none>");
+      }
+    } else {
+      GxDxeLogSerialOnly ("OS START PARENT image metadata unavailable");
+    }
+    if (Image->Info.FilePath != NULL) {
+      GxDevicePathText = ConvertDevicePathToText (Image->Info.FilePath, FALSE, FALSE);
+      if (GxDevicePathText != NULL) {
+        GxDxeLogUnicodeData ("OS START PATH", GxDevicePathText, StrSize (GxDevicePathText));
+        GxDxeSetCurrentImagePath (ImageHandle, GxDevicePathText);
+      } else {
+        GxDxeSetCurrentImagePath (ImageHandle, NULL);
+        GxDxeLogSerialOnly ("OS START PATH conversion FAILED");
+      }
+    } else {
+      GxDxeSetCurrentImagePath (ImageHandle, NULL);
+      GxDxeLogSerialOnly ("OS START PATH <none>");
+    }
+
+    if ((Image->Info.LoadOptions != NULL) && (Image->Info.LoadOptionsSize != 0)) {
+      GxDxeLogUnicodeData ("OS START OPTIONS", (CONST CHAR16 *)Image->Info.LoadOptions, Image->Info.LoadOptionsSize);
+    } else {
+      GxDxeLogSerialOnly ("OS START OPTIONS <none>");
+    }
+  }
   if ((Image == NULL) ||  Image->Started) {
+    if ((Image != NULL) && (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION)) {
+      GxDxeLogSerialOnly ("OS START REJECTED: image already started");
+    }
     return EFI_INVALID_PARAMETER;
   }
 
   if (EFI_ERROR (Image->LoadImageStatus)) {
+    if (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "OS START REJECTED: prior LoadImage status=%r", Image->LoadImageStatus);
+      GxDxeLogSerialOnly (GxMessage);
+    }
     return Image->LoadImageStatus;
   }
 
@@ -1635,6 +1802,10 @@ CoreStartImage (
     //
     DEBUG ((DEBUG_ERROR, "Image type %s can't be started ", GetMachineTypeName (Image->Machine)));
     DEBUG ((DEBUG_ERROR, "on %s UEFI system.\n", GetMachineTypeName (mDxeCoreImageMachineType)));
+    if (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "OS START REJECTED: unsupported machine=%u", Image->Machine);
+      GxDxeLogSerialOnly (GxMessage);
+    }
     return EFI_UNSUPPORTED;
   }
 
@@ -1651,6 +1822,10 @@ CoreStartImage (
         "CoreLoadPeImage: Failed to register foreign image with emulator - %r\n",
         Status
         ));
+      if (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+        AsciiSPrint (GxMessage, sizeof (GxMessage), "OS START REJECTED: emulator registration status=%r", Status);
+        GxDxeLogSerialOnly (GxMessage);
+      }
       return Status;
     }
   }
@@ -1685,6 +1860,10 @@ CoreStartImage (
     //
     mCurrentImage = LastImage;
 
+    if (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+      GxDxeLogSerialOnly ("OS START REJECTED: jump-buffer allocation failed");
+    }
+
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -1701,7 +1880,31 @@ CoreStartImage (
     // Call the image's entry point
     //
     Image->Started = TRUE;
+    if (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage),
+        "OS START ENTRYPOINT begin handle=%p image=%a base=%p size=%lu machine=%u entry=%p",
+        ImageHandle,
+        (Image->ImageContext.PdbPointer != NULL) ? Image->ImageContext.PdbPointer : "unknown",
+        Image->Info.ImageBase, (UINT64)Image->Info.ImageSize, Image->Machine, Image->EntryPoint);
+      GxDxeLog (GxMessage);
+
+      // Keep the Shell interactive and visible. For other EFI applications,
+      // restore the validated firmware background before entry and stop DXE
+      // VGA writes so they cannot cover the loader's or kernel's display.
+      if ((Image->ImageContext.PdbPointer == NULL) ||
+          ((AsciiStrStr (Image->ImageContext.PdbPointer, "Shell.dll") == NULL) &&
+           (AsciiStrStr (Image->ImageContext.PdbPointer, "Shell.efi") == NULL)))
+      {
+        GxDxePrepareOsImageHandoff ();
+      }
+    }
     Image->Status  = Image->EntryPoint (ImageHandle, Image->Info.SystemTable);
+    if (Image->Type == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+      AsciiSPrint (GxMessage, sizeof (GxMessage), "OS START ENTRYPOINT returned app=%a status=%r exit_data_size=%lu",
+        (Image->ImageContext.PdbPointer != NULL) ? Image->ImageContext.PdbPointer : "unknown",
+        Image->Status, (UINT64)Image->ExitDataSize);
+      GxDxeLog (GxMessage);
+    }
 
     //
     // Add some debug information if the image returned with error.
