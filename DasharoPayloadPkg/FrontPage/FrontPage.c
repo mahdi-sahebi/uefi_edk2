@@ -12,6 +12,7 @@
 #include <Pi/PiFirmwareFile.h>
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
+#include <Library/DevicePathLib.h>
 #include <Library/DxeServicesLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
@@ -293,7 +294,37 @@ LaunchFvApp (
 }
 
 /**
-  Boot the first non-hidden, non-application boot option.
+  Check whether a boot option points to a firmware volume file.
+
+  @param[in] BootOption  Boot option to check.
+
+  @retval TRUE   The option points to an FV file.
+  @retval FALSE  Otherwise.
+**/
+STATIC
+BOOLEAN
+IsFvFileBootOption (
+  IN EFI_BOOT_MANAGER_LOAD_OPTION  *BootOption
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL  *Node;
+
+  Node = BootOption->FilePath;
+  while (!IsDevicePathEnd (Node)) {
+    if ((DevicePathType (Node) == MEDIA_DEVICE_PATH) &&
+        (DevicePathSubType (Node) == MEDIA_PIWG_FW_FILE_DP))
+    {
+      return TRUE;
+    }
+
+    Node = NextDevicePathNode (Node);
+  }
+
+  return FALSE;
+}
+
+/**
+  Boot the first bootable device.
 **/
 STATIC
 EFI_STATUS
@@ -327,6 +358,10 @@ BootFirstBootOption (
     }
 
     if ((Options[Index].Attributes & LOAD_OPTION_CATEGORY) == LOAD_OPTION_CATEGORY_APP) {
+      continue;
+    }
+
+    if (IsFvFileBootOption (&Options[Index])) {
       continue;
     }
 
