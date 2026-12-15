@@ -62,7 +62,7 @@
   DEFINE SETUP_MENU_KEY               = 0x0017
   DEFINE FRONT_PAGE_KEY               = 0x0015
 
-  DEFINE PLATFORM_BOOT_TIMEOUT        = 5
+  DEFINE PLATFORM_BOOT_TIMEOUT        = 10
 
   #
   #  typedef struct {

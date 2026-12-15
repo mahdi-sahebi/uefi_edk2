@@ -38,6 +38,8 @@
   DebugLib
   UefiLib
   MemoryAllocationLib
+  PcdLib
+  PrintLib
   UefiBootServicesTableLib
   UefiApplicationEntryPoint
   UefiBootManagerLib
@@ -57,6 +59,7 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow                     ## SOMETIMES_CONSUMES
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoHorizontalResolution     ## SOMETIMES_CONSUMES
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution       ## SOMETIMES_CONSUMES
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut                      ## CONSUMES
 
 [UserExtensions.TianoCore."ExtraFiles"]
   BootManagerMenuAppExtra.uni

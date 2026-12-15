@@ -354,6 +354,149 @@ IgnoreBootOption (
 }
 
 /**
+  Check whether a boot option points to a firmware volume file.
+
+  @param  BootOption  Pointer to the boot option.
+
+  @retval TRUE        The option points to an FV file.
+  @retval FALSE       Otherwise.
+**/
+BOOLEAN
+IsFvFileBootOption (
+  IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOption
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL  *Node;
+
+  Node = BootOption->FilePath;
+  while (!IsDevicePathEnd (Node)) {
+    if ((DevicePathType (Node) == MEDIA_DEVICE_PATH) &&
+        (DevicePathSubType (Node) == MEDIA_PIWG_FW_FILE_DP))
+    {
+      return TRUE;
+    }
+
+    Node = NextDevicePathNode (Node);
+  }
+
+  return FALSE;
+}
+
+/**
+  Find the first visible boot option that is a boot device rather than an FV
+  application.
+
+  @param  BootOptions     Pointer to the boot option array.
+  @param  BootOptionCount Number of boot options.
+  @param  RawIndex        Returns the index in BootOptions.
+
+  @return Visible item index, or -1 if no boot device is available.
+**/
+INTN
+GetFirstDeviceItemIndex (
+  IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
+  IN   UINTN                         BootOptionCount,
+  OUT  UINTN                         *RawIndex
+  )
+{
+  UINTN  Index;
+  UINTN  ItemIndex;
+
+  ItemIndex = 0;
+  for (Index = 0; Index < BootOptionCount; Index++) {
+    if (IgnoreBootOption (&BootOptions[Index])) {
+      continue;
+    }
+
+    if (IsFvFileBootOption (&BootOptions[Index])) {
+      ItemIndex++;
+      continue;
+    }
+
+    if (RawIndex != NULL) {
+      *RawIndex = Index;
+    }
+
+    return (INTN)ItemIndex;
+  }
+
+  return -1;
+}
+
+/**
+  Draw the automatic boot countdown.
+
+  @param  Timeout     Seconds remaining.
+  @param  BootOption  Boot option that will be used.
+**/
+VOID
+PrintBootCountdown (
+  IN UINTN                          Timeout,
+  IN EFI_BOOT_MANAGER_LOAD_OPTION   *BootOption
+  )
+{
+  CHAR16  Buffer[160];
+  UINTN   Column;
+  UINTN   Row;
+  UINTN   Length;
+  UINTN   Index;
+
+  gST->ConOut->QueryMode (
+                 gST->ConOut,
+                 gST->ConOut->Mode->Mode,
+                 &Column,
+                 &Row
+                 );
+
+  Length = UnicodeSPrint (
+             Buffer,
+             sizeof (Buffer),
+             L"Booting %s in %u seconds...",
+             BootOption->Description,
+             Timeout
+             );
+
+  if (Length >= (sizeof (Buffer) / sizeof (Buffer[0]))) {
+    Length = (sizeof (Buffer) / sizeof (Buffer[0])) - 1;
+  }
+
+  for (Index = Length; (Index < Column) && (Index < (sizeof (Buffer) / sizeof (Buffer[0]) - 1)); Index++) {
+    Buffer[Index] = L' ';
+  }
+
+  Buffer[Index] = L'\0';
+  PrintStringAt (0, (Row > 0) ? (Row - 1) : 0, Buffer);
+}
+
+/**
+  Clear the automatic boot countdown line.
+**/
+VOID
+ClearBootCountdown (
+  VOID
+  )
+{
+  CHAR16  Buffer[80];
+  UINTN   Column;
+  UINTN   Row;
+  UINTN   Index;
+
+  gST->ConOut->QueryMode (
+                 gST->ConOut,
+                 gST->ConOut->Mode->Mode,
+                 &Column,
+                 &Row
+                 );
+
+  for (Index = 0; (Index < Column) && (Index < (sizeof (Buffer) / sizeof (Buffer[0]) - 1)); Index++) {
+    Buffer[Index] = L' ';
+  }
+
+  Buffer[Index] = L'\0';
+  PrintStringAt (0, (Row > 0) ? (Row - 1) : 0, Buffer);
+}
+
+/**
   This function uses to initialize boot menu data
 
   @param   BootOption             Pointer to EFI_BOOT_MANAGER_LOAD_OPTION array.
@@ -732,6 +875,25 @@ DrawBootPopupMenu (
 }
 
 /**
+  Boot a boot option by its raw index.
+
+  @param   BootOptions            Pointer to EFI_BOOT_MANAGER_LOAD_OPTION array.
+  @param   Index                  Index in BootOptions.
+**/
+VOID
+BootFromOptionIndex (
+  IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
+  IN   UINTN                         Index
+  )
+{
+  DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu launch option=%04x name=%s\n",
+    BootOptions[Index].OptionNumber, BootOptions[Index].Description));
+  EfiBootManagerBoot (&BootOptions[Index]);
+  DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu option returned status=%r\n",
+    BootOptions[Index].Status));
+}
+
+/**
   This function uses to boot from selected item
 
   @param   BootOptions            Pointer to EFI_BOOT_MANAGER_LOAD_OPTION array.
@@ -756,11 +918,7 @@ BootFromSelectOption (
     }
 
     if (ItemNum++ == SelectItem) {
-      DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu launch option=%04x name=%s\n",
-        BootOptions[Index].OptionNumber, BootOptions[Index].Description));
-      EfiBootManagerBoot (&BootOptions[Index]);
-      DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu option returned status=%r\n",
-        BootOptions[Index].Status));
+      BootFromOptionIndex (BootOptions, Index);
       break;
     }
   }
@@ -1016,6 +1174,11 @@ BootManagerMenuEntry (
   EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL  *SimpleTextOut;
   UINTN                            BootTextColumn;
   UINTN                            BootTextRow;
+  EFI_EVENT                        TimerEvent;
+  EFI_EVENT                        WaitEvents[2];
+  UINT16                           Timeout;
+  INTN                             FirstItem;
+  UINTN                            FirstRawIndex;
 
   DEBUG ((DEBUG_ERROR, "[GX-MENU] entry\n"));
 
@@ -1117,13 +1280,66 @@ BootManagerMenuEntry (
   DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu ready options=%u\n", BootMenuData.ItemCount));
 
   //
+  // Set up the automatic boot timeout. Only real boot devices are eligible;
+  // firmware volume applications such as the UEFI Shell are skipped.
+  //
+  Timeout    = PcdGet16 (PcdPlatformBootTimeOut);
+  FirstItem  = GetFirstDeviceItemIndex (BootOption, BootOptionCount, &FirstRawIndex);
+  TimerEvent = NULL;
+  if ((Timeout > 0) && (FirstItem >= 0)) {
+    Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, &TimerEvent);
+    if (!EFI_ERROR (Status)) {
+      gBS->SetTimer (TimerEvent, TimerPeriodic, EFI_TIMER_PERIOD_SECONDS (1));
+      PrintBootCountdown (Timeout, &BootOption[FirstRawIndex]);
+    } else {
+      TimerEvent = NULL;
+    }
+  }
+
+  //
   // check user input to determine want to re-draw or boot from user selected item
   //
   ExitApplication = FALSE;
   while (!ExitApplication) {
-    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
+    if (TimerEvent != NULL) {
+      WaitEvents[0] = gST->ConIn->WaitForKey;
+      WaitEvents[1] = TimerEvent;
+      gBS->WaitForEvent (2, WaitEvents, &Index);
+    } else {
+      gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
+    }
+
+    if ((TimerEvent != NULL) && (Index == 1)) {
+      if (Timeout > 0) {
+        Timeout--;
+      }
+
+      if (Timeout == 0) {
+        gBS->SetTimer (TimerEvent, TimerCancel, 0);
+        gBS->CloseEvent (TimerEvent);
+        TimerEvent = NULL;
+
+        gST->ConOut->ClearScreen (gST->ConOut);
+        BdsSetConsoleMode (FALSE);
+        BootFromOptionIndex (BootOption, FirstRawIndex);
+        BdsSetConsoleMode (TRUE);
+        DrawBootPopupMenu (&BootMenuData);
+        continue;
+      }
+
+      PrintBootCountdown (Timeout, &BootOption[FirstRawIndex]);
+      continue;
+    }
+
     Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
     if (!EFI_ERROR (Status)) {
+      if (TimerEvent != NULL) {
+        gBS->SetTimer (TimerEvent, TimerCancel, 0);
+        gBS->CloseEvent (TimerEvent);
+        TimerEvent = NULL;
+        ClearBootCountdown ();
+      }
+
       switch (Key.UnicodeChar) {
         case CHAR_NULL:
           switch (Key.ScanCode) {
@@ -1170,6 +1386,11 @@ BootManagerMenuEntry (
           break;
       }
     }
+  }
+
+  if (TimerEvent != NULL) {
+    gBS->SetTimer (TimerEvent, TimerCancel, 0);
+    gBS->CloseEvent (TimerEvent);
   }
 
   EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);

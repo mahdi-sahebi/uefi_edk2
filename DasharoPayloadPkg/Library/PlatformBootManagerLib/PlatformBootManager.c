@@ -770,6 +770,44 @@ GetFrontPageOption (
   return RegisterFrontPageBootOption ();
 }
 
+/**
+  Boot one hidden FV application boot option.
+
+  @param[in] OptionNumber  Boot option number.
+  @param[in] FileGuid      FFS file GUID.
+  @param[in] Description   Boot option description.
+**/
+STATIC
+VOID
+BootFvAppOption (
+  IN UINTN          OptionNumber,
+  IN EFI_GUID       *FileGuid,
+  IN CONST CHAR16   *Description
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION  Option;
+  EFI_DEVICE_PATH_PROTOCOL      *DevicePath;
+
+  DevicePath = FvFilePath (FileGuid);
+  Status     = EfiBootManagerInitializeLoadOption (
+                 &Option,
+                 OptionNumber,
+                 LoadOptionTypeBoot,
+                 LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_HIDDEN,
+                 (CHAR16 *)Description,
+                 DevicePath,
+                 NULL,
+                 0
+                 );
+  FreePool (DevicePath);
+
+  if (!EFI_ERROR (Status)) {
+    EfiBootManagerBoot (&Option);
+    EfiBootManagerFreeLoadOption (&Option);
+  }
+}
+
 
 /**
   Check if the handle satisfies a particular condition.
@@ -1257,15 +1295,9 @@ PlatformBootManagerBeforeConsole (
   DEBUG ((DEBUG_ERROR, "[GX-BDS] G4DEL diagnostics force Boot Manager Menu option available\n"));
 #endif
 
-  if (EFI_ERROR(Status) || VarSize != sizeof(BootMenuEnable) || BootMenuEnable) {
-    DEBUG((EFI_D_INFO, "Registering Boot Manager key option\n"));
-    OptionNumber = GetBootManagerMenuAppOption ();
-    EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)OptionNumber, 0, &F12, NULL);
-  } else {
-    DEBUG((EFI_D_INFO, "Unregistering Boot Manager key option\n"));
-    EfiBootManagerDeleteKeyOptionVariable(NULL, 0, &F12, NULL);
-    UnregisterBootManagerMenuAppBootOption ();
-  }
+  DEBUG((EFI_D_INFO, "Registering Boot Manager key option\n"));
+  OptionNumber = GetBootManagerMenuAppOption ();
+  EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)OptionNumber, 0, &F12, NULL);
 
   //
   // Map F11 to the Dasharo boot front page. This is always available so the
@@ -2600,39 +2632,24 @@ PlatformBootManagerAfterConsole (
   }
 
   //
-  // Automatically show the Dasharo boot front page. It provides the boot
-  // device list, the EDK2 setup menus and the UEFI Shell, and boots the first
-  // bootable device after PcdPlatformBootTimeOut expires.
+  // Automatically show the boot device list. It boots the first bootable
+  // device after PcdPlatformBootTimeOut expires. If the user leaves the list
+  // with ESC, fall back to the Dasharo front page for the setup menus and the
+  // UEFI Shell.
   //
-  if (!mFastBoot && !mQuietBoot && !FUMEnabled &&
-      (EFI_ERROR (Status) || VarSize != sizeof (BootMenuEnable) || BootMenuEnable))
-  {
-    EFI_BOOT_MANAGER_LOAD_OPTION  FrontPageOption;
-    EFI_DEVICE_PATH_PROTOCOL      *FrontPageDevicePath;
-    UINTN                         FrontPageOptionNumber;
-
-    FrontPageOptionNumber = GetFrontPageOption ();
-    FrontPageDevicePath   = FvFilePath ((EFI_GUID *)PcdGetPtr (PcdFrontPageFile));
-    Status                = EfiBootManagerInitializeLoadOption (
-                              &FrontPageOption,
-                              FrontPageOptionNumber,
-                              LoadOptionTypeBoot,
-                              LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_HIDDEN,
-                              L"UEFI Front Page",
-                              FrontPageDevicePath,
-                              NULL,
-                              0
-                              );
-    FreePool (FrontPageDevicePath);
-
-    if (!EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch front page option=%04x\n",
-        FrontPageOption.OptionNumber));
-      EfiBootManagerBoot (&FrontPageOption);
-      DEBUG ((DEBUG_ERROR, "[GX-BDS] front page returned status=%r\n",
-        FrontPageOption.Status));
-      EfiBootManagerFreeLoadOption (&FrontPageOption);
-    }
+  if (!mFastBoot && !mQuietBoot && !FUMEnabled) {
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch boot device list\n"));
+    BootFvAppOption (
+      GetBootManagerMenuAppOption (),
+      &mBootMenuFile,
+      L"UEFI BootManagerMenuApp"
+      );
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] boot device list returned\n"));
+    BootFvAppOption (
+      GetFrontPageOption (),
+      (EFI_GUID *)PcdGetPtr (PcdFrontPageFile),
+      L"UEFI Front Page"
+      );
   }
 }
 
