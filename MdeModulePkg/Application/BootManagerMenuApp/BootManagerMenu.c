@@ -987,6 +987,27 @@ BdsSetConsoleMode (
 }
 
 /**
+  Print the remaining time before the first boot option is booted.
+
+  @param  BootMenuData  Pointer to the boot menu data.
+  @param  Seconds       Remaining seconds.
+**/
+VOID
+PrintBootMenuCountdown (
+  IN BOOT_MENU_POPUP_DATA  *BootMenuData,
+  IN UINT16                Seconds
+  )
+{
+  UINTN  PrintCol;
+  UINTN  PrintRow;
+
+  PrintCol = BootMenuData->MenuScreen.StartCol + 1;
+  PrintRow = BootMenuData->MenuScreen.StartRow + BootMenuData->MenuScreen.Height;
+  gST->ConOut->SetCursorPosition (gST->ConOut, PrintCol, PrintRow);
+  Print (L"Booting first device in %u second(s)...   ", (UINTN)Seconds);
+}
+
+/**
   Display the boot popup menu and allow user select boot item.
 
   @param   ImageHandle     The image handle.
@@ -1016,6 +1037,11 @@ BootManagerMenuEntry (
   EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL  *SimpleTextOut;
   UINTN                            BootTextColumn;
   UINTN                            BootTextRow;
+  EFI_EVENT                        TimerEvent;
+  EFI_EVENT                        WaitEvents[2];
+  UINTN                            WaitEventCount;
+  UINT16                           Timeout;
+  UINT16                           TimeoutRemain;
 
   DEBUG ((DEBUG_ERROR, "[GX-MENU] entry\n"));
 
@@ -1117,13 +1143,82 @@ BootManagerMenuEntry (
   DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu ready options=%u\n", BootMenuData.ItemCount));
 
   //
+  // Set up a timeout (PcdPlatformBootTimeOut, 10 seconds on this platform)
+  // after which the first bootable device is booted automatically.
+  // A value of 0 or 0xFFFF disables the timeout.
+  //
+  Timeout    = PcdGet16 (PcdPlatformBootTimeOut);
+  TimerEvent = NULL;
+  if ((Timeout != 0) && (Timeout != 0xFFFF) && (BootMenuData.ItemCount != 0)) {
+    Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, &TimerEvent);
+    if (!EFI_ERROR (Status)) {
+      Status = gBS->SetTimer (TimerEvent, TimerPeriodic, EFI_TIMER_PERIOD_SECONDS (1));
+      if (EFI_ERROR (Status)) {
+        gBS->CloseEvent (TimerEvent);
+        TimerEvent = NULL;
+      }
+    }
+  }
+
+  TimeoutRemain = Timeout;
+  if (TimerEvent != NULL) {
+    PrintBootMenuCountdown (&BootMenuData, TimeoutRemain);
+  }
+
+  //
   // check user input to determine want to re-draw or boot from user selected item
   //
   ExitApplication = FALSE;
   while (!ExitApplication) {
-    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
+    if (TimerEvent != NULL) {
+      WaitEventCount = 2;
+      WaitEvents[0]  = gST->ConIn->WaitForKey;
+      WaitEvents[1]  = TimerEvent;
+    } else {
+      WaitEventCount = 1;
+      WaitEvents[0]  = gST->ConIn->WaitForKey;
+    }
+
+    Status = gBS->WaitForEvent (WaitEventCount, WaitEvents, &Index);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    //
+    // Timeout tick, boot the first bootable device once it reaches zero.
+    //
+    if ((TimerEvent != NULL) && (Index == 1)) {
+      if (TimeoutRemain > 0) {
+        TimeoutRemain--;
+        PrintBootMenuCountdown (&BootMenuData, TimeoutRemain);
+      }
+
+      if (TimeoutRemain == 0) {
+        DEBUG ((DEBUG_ERROR, "[GX-MENU] timeout, booting first option\n"));
+        gBS->SetTimer (TimerEvent, TimerCancel, 0);
+        gST->ConOut->ClearScreen (gST->ConOut);
+        //
+        // Set boot resolution for normal boot
+        //
+        BdsSetConsoleMode (FALSE);
+        BootFromSelectOption (BootOption, BootOptionCount, 0);
+        BdsSetConsoleMode (TRUE);
+        ExitApplication = TRUE;
+      }
+
+      continue;
+    }
+
     Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
     if (!EFI_ERROR (Status)) {
+      //
+      // Reset the timeout whenever the user interacts with the menu.
+      //
+      if (TimerEvent != NULL) {
+        TimeoutRemain = Timeout;
+        PrintBootMenuCountdown (&BootMenuData, TimeoutRemain);
+      }
+
       switch (Key.UnicodeChar) {
         case CHAR_NULL:
           switch (Key.ScanCode) {
@@ -1164,12 +1259,20 @@ BootManagerMenuEntry (
           //
           BdsSetConsoleMode (TRUE);
           DrawBootPopupMenu (&BootMenuData);
+          TimeoutRemain = Timeout;
+          if (TimerEvent != NULL) {
+            PrintBootMenuCountdown (&BootMenuData, TimeoutRemain);
+          }
           break;
 
         default:
           break;
       }
     }
+  }
+
+  if (TimerEvent != NULL) {
+    gBS->CloseEvent (TimerEvent);
   }
 
   EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);

@@ -20,5 +20,5 @@
 #string STR_BOOT_POPUP_MENU_HELP2_STRING  #language    en-US    "ENTER to select boot device"
                                           #language    fr-FR    "ENTER to select boot device"
 
-#string STR_BOOT_POPUP_MENU_HELP3_STRING  #language    en-US    "ESC to exit"
-                                          #language    fr-FR    "ESC to exit"
+#string STR_BOOT_POPUP_MENU_HELP3_STRING  #language    en-US    "ESC to exit, first device boots after timeout"
+                                          #language    fr-FR    "ESC to exit, first device boots after timeout"

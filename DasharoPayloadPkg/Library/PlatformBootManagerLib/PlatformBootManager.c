@@ -2494,6 +2494,27 @@ PlatformBootManagerAfterConsole (
                &Event
                );
   }
+
+  //
+  // Automatically show the boot device menu. The menu enumerates every
+  // available bootable device, lets the user pick one with the arrow keys and
+  // boots the first one after the timeout expires.
+  //
+  if (!mFastBoot && !mQuietBoot && !FUMEnabled &&
+      (EFI_ERROR (Status) || VarSize != sizeof (BootMenuEnable) || BootMenuEnable))
+  {
+    EFI_BOOT_MANAGER_LOAD_OPTION  BootManagerMenu;
+
+    Status = EfiBootManagerGetBootManagerMenu (&BootManagerMenu);
+    if (!EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch boot device menu option=%04x\n",
+        BootManagerMenu.OptionNumber));
+      EfiBootManagerBoot (&BootManagerMenu);
+      DEBUG ((DEBUG_ERROR, "[GX-BDS] boot device menu returned status=%r\n",
+        BootManagerMenu.Status));
+      EfiBootManagerFreeLoadOption (&BootManagerMenu);
+    }
+  }
 }
 
 /**
