@@ -60,6 +60,7 @@
 
   DEFINE BOOT_MENU_KEY                = 0x0016
   DEFINE SETUP_MENU_KEY               = 0x0017
+  DEFINE FRONT_PAGE_KEY               = 0x0015
 
   DEFINE PLATFORM_BOOT_TIMEOUT        = 5
 
@@ -537,11 +538,14 @@ OrderedCollectionLib|MdePkg/Library/BaseOrderedCollectionRedBlackTreeLib/BaseOrd
   gEfiMdeModulePkgTokenSpaceGuid.PcdVpdBaseAddress|0x0
   gEfiMdeModulePkgTokenSpaceGuid.PcdUse1GPageTable|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0x21, 0xaa, 0x2c, 0x46, 0x14, 0x76, 0x03, 0x45, 0x83, 0x6e, 0x8a, 0xb6, 0xf4, 0x66, 0x23, 0x31 }
+  gDasharoPayloadPkgTokenSpaceGuid.PcdFrontPageFile|{ 0x9a, 0x5f, 0x93, 0xea, 0x4c, 0x53, 0x91, 0x4b, 0xba, 0x47, 0xa6, 0x2c, 0x78, 0x57, 0xc7, 0x50 }
+  gDasharoPayloadPkgTokenSpaceGuid.PcdBootDeviceListFile|{ 0xdc, 0x5b, 0xc2, 0xee, 0xf2, 0x67, 0x95, 0x4d, 0xb1, 0xd5, 0xf8, 0x1b, 0x20, 0x39, 0xd1, 0x1d }
   gEfiMdePkgTokenSpaceGuid.PcdUefiLibMaxPrintBufferSize|8000
   # 4K displays may need bigger buffers for the option strings in forms
   gEfiMdePkgTokenSpaceGuid.PcdMaximumUnicodeStringLength|2000000
   gDasharoPayloadPkgTokenSpaceGuid.PcdBootMenuKey|$(BOOT_MENU_KEY)
   gDasharoPayloadPkgTokenSpaceGuid.PcdSetupMenuKey|$(SETUP_MENU_KEY)
+  gDasharoPayloadPkgTokenSpaceGuid.PcdFrontPageKey|$(FRONT_PAGE_KEY)
   gDasharoPayloadPkgTokenSpaceGuid.PcdLoadOptionRoms|$(LOAD_OPTION_ROMS)
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdSdMmcGenericTimeoutValue|$(SD_MMC_TIMEOUT)
@@ -825,6 +829,11 @@ OrderedCollectionLib|MdePkg/Library/BaseOrderedCollectionRedBlackTreeLib/BaseOrd
       NULL|MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerUiLib.inf
   }
   MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf {
+    <LibraryClasses>
+      DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
+      SerialPortLib|DasharoPayloadPkg/Library/SecSerialPortLib/SecSerialPortLib.inf
+  }
+  DasharoPayloadPkg/FrontPage/FrontPage.inf {
     <LibraryClasses>
       DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
       SerialPortLib|DasharoPayloadPkg/Library/SecSerialPortLib/SecSerialPortLib.inf

@@ -679,6 +679,97 @@ GetBootManagerMenuAppOption (
   return OptionNumber;
 }
 
+/**
+  Create one hidden boot option for the Dasharo boot front page.
+
+  @retval OptionNumber   Return the option number of the front page.
+**/
+STATIC
+UINTN
+RegisterFrontPageBootOption (
+  VOID
+  )
+{
+  EFI_STATUS                     Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION   NewOption;
+  EFI_DEVICE_PATH_PROTOCOL       *DevicePath;
+  UINTN                          OptionNumber;
+
+  DevicePath = FvFilePath ((EFI_GUID *)PcdGetPtr (PcdFrontPageFile));
+  Status     = EfiBootManagerInitializeLoadOption (
+                 &NewOption,
+                 LoadOptionNumberUnassigned,
+                 LoadOptionTypeBoot,
+                 LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_HIDDEN,
+                 L"UEFI Front Page",
+                 DevicePath,
+                 NULL,
+                 0
+                 );
+  ASSERT_EFI_ERROR (Status);
+  FreePool (DevicePath);
+
+  DEBUG ((DEBUG_INFO, "Registering Dasharo front page option\n"));
+  Status = EfiBootManagerAddLoadOptionVariable (&NewOption, MAX_UINTN);
+  ASSERT_EFI_ERROR (Status);
+
+  OptionNumber = NewOption.OptionNumber;
+  EfiBootManagerFreeLoadOption (&NewOption);
+
+  return OptionNumber;
+}
+
+/**
+  Return the boot option number of the Dasharo boot front page.
+
+  If the option does not exist, create a hidden boot option for it.
+
+  @retval OptionNumber   Return the boot option number of the front page.
+**/
+STATIC
+UINTN
+GetFrontPageOption (
+  VOID
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION  NewOption;
+  EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions;
+  EFI_DEVICE_PATH_PROTOCOL      *DevicePath;
+  UINTN                         BootOptionCount;
+  UINTN                         OptionNumber;
+  INTN                          OptionIndex;
+
+  DevicePath = FvFilePath ((EFI_GUID *)PcdGetPtr (PcdFrontPageFile));
+  Status     = EfiBootManagerInitializeLoadOption (
+                 &NewOption,
+                 LoadOptionNumberUnassigned,
+                 LoadOptionTypeBoot,
+                 LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_HIDDEN,
+                 L"UEFI Front Page",
+                 DevicePath,
+                 NULL,
+                 0
+                 );
+  ASSERT_EFI_ERROR (Status);
+  FreePool (DevicePath);
+
+  BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
+  OptionIndex = EfiBootManagerFindLoadOption (&NewOption, BootOptions, BootOptionCount);
+  EfiBootManagerFreeLoadOption (&NewOption);
+
+  if ((OptionIndex >= 0) && ((UINTN)OptionIndex < BootOptionCount)) {
+    OptionNumber = BootOptions[OptionIndex].OptionNumber;
+    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+    return OptionNumber;
+  }
+
+  EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+
+  DEBUG ((DEBUG_INFO, "Creating Dasharo front page option\n"));
+  return RegisterFrontPageBootOption ();
+}
+
 
 /**
   Check if the handle satisfies a particular condition.
@@ -1120,6 +1211,7 @@ PlatformBootManagerBeforeConsole (
 {
   EFI_INPUT_KEY                  Esc;
   EFI_INPUT_KEY                  F12;
+  EFI_INPUT_KEY                  F11;
   EFI_BOOT_MANAGER_LOAD_OPTION   BootOption;
   UINTN                          OptionNumber;
 
@@ -1174,6 +1266,15 @@ PlatformBootManagerBeforeConsole (
     EfiBootManagerDeleteKeyOptionVariable(NULL, 0, &F12, NULL);
     UnregisterBootManagerMenuAppBootOption ();
   }
+
+  //
+  // Map F11 to the Dasharo boot front page. This is always available so the
+  // front page can be opened even when its automatic launch is disabled.
+  //
+  F11.ScanCode    = FixedPcdGet16(PcdFrontPageKey);
+  F11.UnicodeChar = CHAR_NULL;
+  OptionNumber    = GetFrontPageOption ();
+  EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)OptionNumber, 0, &F11, NULL);
 
   //
   // Process system firmware update capsules and possibly device update
@@ -2250,6 +2351,7 @@ PlatformBootManagerAfterConsole (
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL  White;
   CHAR16                         *BootMenuKey;
   CHAR16                         *SetupMenuKey;
+  CHAR16                         *FrontPageKey;
   BOOLEAN                        NetBootEnabled;
   BOOLEAN                        FUMEnabled;
   BOOLEAN                        BootMenuEnable;
@@ -2456,6 +2558,7 @@ PlatformBootManagerAfterConsole (
 
   BootMenuKey = GetKeyStringFromScanCode (FixedPcdGet16(PcdBootMenuKey), L"F12");
   SetupMenuKey = GetKeyStringFromScanCode (FixedPcdGet16(PcdSetupMenuKey), L"ESC");
+  FrontPageKey = GetKeyStringFromScanCode (FixedPcdGet16(PcdFrontPageKey), L"F11");
 
   VarSize = sizeof (BootMenuEnable);
   Status = gRT->GetVariable (
@@ -2485,6 +2588,7 @@ PlatformBootManagerAfterConsole (
     if (EFI_ERROR(Status) || VarSize != sizeof(BootMenuEnable) || BootMenuEnable)
       Print (L"%-5s to enter Boot Manager Menu\n", BootMenuKey);
 
+    Print (L"%-5s to enter Boot Front Page\n", FrontPageKey);
     Print (L"ENTER to boot directly\n");
 
     EfiCreateEventReadyToBootEx (
@@ -2496,23 +2600,38 @@ PlatformBootManagerAfterConsole (
   }
 
   //
-  // Automatically show the boot device menu. The menu enumerates every
-  // available bootable device, lets the user pick one with the arrow keys and
-  // boots the first one after the timeout expires.
+  // Automatically show the Dasharo boot front page. It provides the boot
+  // device list, the EDK2 setup menus and the UEFI Shell, and boots the first
+  // bootable device after PcdPlatformBootTimeOut expires.
   //
   if (!mFastBoot && !mQuietBoot && !FUMEnabled &&
       (EFI_ERROR (Status) || VarSize != sizeof (BootMenuEnable) || BootMenuEnable))
   {
-    EFI_BOOT_MANAGER_LOAD_OPTION  BootManagerMenu;
+    EFI_BOOT_MANAGER_LOAD_OPTION  FrontPageOption;
+    EFI_DEVICE_PATH_PROTOCOL      *FrontPageDevicePath;
+    UINTN                         FrontPageOptionNumber;
 
-    Status = EfiBootManagerGetBootManagerMenu (&BootManagerMenu);
+    FrontPageOptionNumber = GetFrontPageOption ();
+    FrontPageDevicePath   = FvFilePath ((EFI_GUID *)PcdGetPtr (PcdFrontPageFile));
+    Status                = EfiBootManagerInitializeLoadOption (
+                              &FrontPageOption,
+                              FrontPageOptionNumber,
+                              LoadOptionTypeBoot,
+                              LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_HIDDEN,
+                              L"UEFI Front Page",
+                              FrontPageDevicePath,
+                              NULL,
+                              0
+                              );
+    FreePool (FrontPageDevicePath);
+
     if (!EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch boot device menu option=%04x\n",
-        BootManagerMenu.OptionNumber));
-      EfiBootManagerBoot (&BootManagerMenu);
-      DEBUG ((DEBUG_ERROR, "[GX-BDS] boot device menu returned status=%r\n",
-        BootManagerMenu.Status));
-      EfiBootManagerFreeLoadOption (&BootManagerMenu);
+      DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch front page option=%04x\n",
+        FrontPageOption.OptionNumber));
+      EfiBootManagerBoot (&FrontPageOption);
+      DEBUG ((DEBUG_ERROR, "[GX-BDS] front page returned status=%r\n",
+        FrontPageOption.Status));
+      EfiBootManagerFreeLoadOption (&FrontPageOption);
     }
   }
 }

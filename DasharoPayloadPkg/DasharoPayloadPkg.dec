@@ -74,6 +74,12 @@ gDasharoPayloadPkgTokenSpaceGuid.PcdShellFile|{ 0x83, 0xA5, 0x04, 0x7C, 0x3E, 0x
 gDasharoPayloadPkgTokenSpaceGuid.PcdiPXEFile|{ 0xC7, 0x53, 0x86, 0xb6, 0xA1, 0xEE, 0x35, 0x44, 0xA1, 0x99, 0xA4, 0x4F, 0x59, 0xE4, 0x47, 0x6C }|VOID*|0x10000006
 gDasharoPayloadPkgTokenSpaceGuid.PcdiPXEOptionName|L"iPXE"|VOID*|0x10000007
 
+## FFS filename to find the Dasharo boot front page application.
+gDasharoPayloadPkgTokenSpaceGuid.PcdFrontPageFile|{ 0x9a, 0x5f, 0x93, 0xea, 0x4c, 0x53, 0x91, 0x4b, 0xba, 0x47, 0xa6, 0x2c, 0x78, 0x57, 0xc7, 0x50 }|VOID*|0x10000008
+
+## FFS filename to find the boot device list application.
+gDasharoPayloadPkgTokenSpaceGuid.PcdBootDeviceListFile|{ 0xdc, 0x5b, 0xc2, 0xee, 0xf2, 0x67, 0x95, 0x4d, 0xb1, 0xd5, 0xf8, 0x1b, 0x20, 0x39, 0xd1, 0x1d }|VOID*|0x10000009
+
 
 ## Used to help reduce fragmentation in the EFI memory map
 gDasharoPayloadPkgTokenSpaceGuid.PcdMemoryTypeEfiACPIReclaimMemory|0x08|UINT32|0x10000012
@@ -102,6 +108,9 @@ gDasharoPayloadPkgTokenSpaceGuid.PcdBootMenuKey|0x0016|UINT16|0x00000007
 
 ## Specifies the scan code of the key to enter boot menu
 gDasharoPayloadPkgTokenSpaceGuid.PcdSetupMenuKey|0x0017|UINT16|0x00000008
+
+## Specifies the scan code of the key to enter the Dasharo boot front page
+gDasharoPayloadPkgTokenSpaceGuid.PcdFrontPageKey|0x0015|UINT16|0x0000000D
 
 gDasharoPayloadPkgTokenSpaceGuid.PcdPrintSolStrings|FALSE|BOOLEAN|0x0000000A
 gDasharoPayloadPkgTokenSpaceGuid.PcdSerialOnSuperIo|FALSE|BOOLEAN|0x0000000B

@@ -1,0 +1,45 @@
+## @file
+#  Dasharo boot front page.
+#
+#  Shows the most common boot actions (boot menu, UEFI settings and UEFI Shell)
+#  and boots the first bootable device when the platform timeout expires.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = DasharoFrontPage
+  FILE_GUID                      = EA935F9A-534C-4B91-BA47-A62C7857C750
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = DasharoFrontPageEntry
+
+[Sources]
+  FrontPage.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  DasharoPayloadPkg/DasharoPayloadPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  DxeServicesLib
+  MemoryAllocationLib
+  PcdLib
+  PrintLib
+  UefiApplicationEntryPoint
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut                     ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile               ## CONSUMES
+  gDasharoPayloadPkgTokenSpaceGuid.PcdBootDeviceListFile              ## CONSUMES
+  gDasharoPayloadPkgTokenSpaceGuid.PcdShellFile                       ## CONSUMES
+  gDasharoPayloadPkgTokenSpaceGuid.PcdBootMenuKey                     ## CONSUMES
+  gDasharoPayloadPkgTokenSpaceGuid.PcdSetupMenuKey                    ## CONSUMES

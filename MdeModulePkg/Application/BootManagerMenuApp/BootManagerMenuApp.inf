@@ -41,7 +41,6 @@
   UefiBootServicesTableLib
   UefiApplicationEntryPoint
   UefiBootManagerLib
-  PcdLib
 
 [Guids]
 
@@ -50,7 +49,6 @@
   gEfiLoadedImageDevicePathProtocolGuid         ## CONSUMES
 
 [Pcd]
-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut                     ## SOMETIMES_CONSUMES
   gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow                          ## PRODUCES
   gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn                       ## PRODUCES
   gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution          ## PRODUCES

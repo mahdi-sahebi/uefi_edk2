@@ -111,6 +111,8 @@
   gEfiMdePkgTokenSpaceGuid.PcdDefaultTerminalType
   gDasharoPayloadPkgTokenSpaceGuid.PcdBootMenuKey
   gDasharoPayloadPkgTokenSpaceGuid.PcdSetupMenuKey
+  gDasharoPayloadPkgTokenSpaceGuid.PcdFrontPageKey
+  gDasharoPayloadPkgTokenSpaceGuid.PcdFrontPageFile
   gEfiMdeModulePkgTokenSpaceGuid.PcdFastPS2Detection
   gEfiMdeModulePkgTokenSpaceGuid.PcdDetectPs2KbOnCmdAck
   gDasharoPayloadPkgTokenSpaceGuid.PcdSkipPs2Detect
