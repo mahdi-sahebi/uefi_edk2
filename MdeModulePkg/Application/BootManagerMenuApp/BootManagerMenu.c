@@ -1287,6 +1287,10 @@ BootManagerMenuEntry (
   FirstItem  = GetFirstDeviceItemIndex (BootOption, BootOptionCount, &FirstRawIndex);
   TimerEvent = NULL;
   if ((Timeout > 0) && (FirstItem >= 0)) {
+    if (FirstItem > 0) {
+      BootMenuSelectItem ((UINTN)FirstItem, &BootMenuData);
+    }
+
     Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, &TimerEvent);
     if (!EFI_ERROR (Status)) {
       gBS->SetTimer (TimerEvent, TimerPeriodic, EFI_TIMER_PERIOD_SECONDS (1));
@@ -1315,6 +1319,9 @@ BootManagerMenuEntry (
       }
 
       if (Timeout == 0) {
+        PrintBootCountdown (0, &BootOption[FirstRawIndex]);
+        gBS->Stall (500000);
+
         gBS->SetTimer (TimerEvent, TimerCancel, 0);
         gBS->CloseEvent (TimerEvent);
         TimerEvent = NULL;
