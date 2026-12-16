@@ -552,6 +552,13 @@ RunFrontPage (
       continue;
     }
 
+    if (Key.UnicodeChar == 0x1B) {
+      RunMenuItem (FrontPageUefiSettings);
+      ResetTimeout (TimerEvent);
+      DrawFrontPage ();
+      continue;
+    }
+
     if (Key.UnicodeChar == CHAR_NULL) {
       if (Key.ScanCode == SCAN_UP) {
         mSelectedItem = (mSelectedItem == 0) ? FrontPageItemCount - 1 : mSelectedItem - 1;
@@ -560,7 +567,7 @@ RunFrontPage (
       } else if (Key.ScanCode == FixedPcdGet16 (PcdBootMenuKey)) {
         RunMenuItem (FrontPageBootMenu);
         ResetTimeout (TimerEvent);
-      } else if (Key.ScanCode == FixedPcdGet16 (PcdSetupMenuKey)) {
+      } else if ((Key.ScanCode == FixedPcdGet16 (PcdSetupMenuKey)) || (Key.ScanCode == SCAN_F2)) {
         RunMenuItem (FrontPageUefiSettings);
         ResetTimeout (TimerEvent);
       }

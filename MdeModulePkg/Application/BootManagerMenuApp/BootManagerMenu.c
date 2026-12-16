@@ -330,10 +330,12 @@ IgnoreBootOption (
   //
   // Ignore myself.
   //
-  Status = gBS->HandleProtocol (gImageHandle, &gEfiLoadedImageDevicePathProtocolGuid, (VOID **)&ImageDevicePath);
-  ASSERT_EFI_ERROR (Status);
-  if (CompareMem (BootOption->FilePath, ImageDevicePath, GetDevicePathSize (ImageDevicePath)) == 0) {
-    return TRUE;
+  ImageDevicePath = NULL;
+  Status          = gBS->HandleProtocol (gImageHandle, &gEfiLoadedImageDevicePathProtocolGuid, (VOID **)&ImageDevicePath);
+  if (!EFI_ERROR (Status) && (ImageDevicePath != NULL)) {
+    if (CompareMem (BootOption->FilePath, ImageDevicePath, GetDevicePathSize (ImageDevicePath)) == 0) {
+      return TRUE;
+    }
   }
 
   //
@@ -523,7 +525,9 @@ InitializeBootMenuData (
 
   BootMenuData->TitleToken[0] = STRING_TOKEN (STR_BOOT_POPUP_MENU_TITLE_STRING);
   BootMenuData->PtrTokens     = AllocateZeroPool (BootOptionCount * sizeof (EFI_STRING_ID));
-  ASSERT (BootMenuData->PtrTokens != NULL);
+  if (BootMenuData->PtrTokens == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   //
   // Skip boot option which created by BootNext Variable
@@ -533,7 +537,10 @@ InitializeBootMenuData (
       continue;
     }
 
-    ASSERT (BootOption[Index].Description != NULL);
+    if (BootOption[Index].Description == NULL) {
+      continue;
+    }
+
     BootMenuData->PtrTokens[StrIndex++] = HiiSetString (
                                             gStringPackHandle,
                                             0,
@@ -582,11 +589,10 @@ BootMenuSelectItem (
   UINTN       Index;
   BOOLEAN     RePaintItems;
 
-  if ((BootMenuData == NULL) || (WantSelectItem >= BootMenuData->ItemCount)) {
+  if ((BootMenuData == NULL) || (BootMenuData->ItemCount == 0) || (WantSelectItem >= BootMenuData->ItemCount)) {
     return EFI_INVALID_PARAMETER;
   }
 
-  ASSERT (BootMenuData->ItemCount != 0);
   SavedAttribute = gST->ConOut->Mode->Attribute;
   RePaintItems   = FALSE;
   StartCol       = BootMenuData->MenuScreen.StartCol;
@@ -654,7 +660,11 @@ BootMenuSelectItem (
     PrintCol = StartCol  + 1;
     PrintRow = StartRow + TITLE_TOKEN_COUNT + 2;
     String   = AllocateZeroPool ((BootMenuData->MenuScreen.Width - 2) * sizeof (CHAR16));
-    ASSERT (String != NULL);
+    if (String == NULL) {
+      gST->ConOut->SetAttribute (gST->ConOut, SavedAttribute);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     for (Index = 0; Index < BootMenuData->MenuScreen.Width - 3; Index++) {
       String[Index] = 0x20;
     }
@@ -759,7 +769,12 @@ DrawBootPopupMenu (
   // Draw the screen for title
   //
   String = AllocateZeroPool ((Width - 1) * sizeof (CHAR16));
-  ASSERT (String != NULL);
+  if (String == NULL) {
+    gST->ConOut->EnableCursor (gST->ConOut, TRUE);
+    gST->ConOut->SetAttribute (gST->ConOut, SavedAttribute);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   for (Index = 0; Index < Width - 2; Index++) {
     String[Index] = 0x20;
   }
@@ -910,7 +925,9 @@ BootFromSelectOption (
   UINTN  ItemNum;
   UINTN  Index;
 
-  ASSERT (BootOptions != NULL);
+  if (BootOptions == NULL) {
+    return;
+  }
 
   for (ItemNum = 0, Index = 0; Index < BootOptionCount; Index++) {
     if (IgnoreBootOption (&BootOptions[Index])) {
@@ -922,6 +939,31 @@ BootFromSelectOption (
       break;
     }
   }
+}
+
+/**
+  Launch the platform setup application through the boot manager menu option.
+**/
+STATIC
+VOID
+LaunchSetup (
+  VOID
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION  BootManagerMenu;
+
+  Status = EfiBootManagerGetBootManagerMenu (&BootManagerMenu);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] No setup application: %r\n", Status));
+    return;
+  }
+
+  DEBUG ((DEBUG_ERROR, "[GX-MENU] Launch setup option=%04x name=%s\n",
+    BootManagerMenu.OptionNumber, BootManagerMenu.Description));
+  EfiBootManagerBoot (&BootManagerMenu);
+  DEBUG ((DEBUG_ERROR, "[GX-MENU] Setup returned status=%r\n", BootManagerMenu.Status));
+  EfiBootManagerFreeLoadOption (&BootManagerMenu);
 }
 
 /**
@@ -1189,7 +1231,9 @@ BootManagerMenuEntry (
   Status   = gBS->LocateProtocol (&gEfiBootLogoProtocolGuid, NULL, (VOID **)&BootLogo);
   if (!EFI_ERROR (Status) && (BootLogo != NULL)) {
     Status = BootLogo->SetBootLogo (BootLogo, NULL, 0, 0, 0, 0);
-    ASSERT_EFI_ERROR (Status);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_WARN, "[GX-MENU] SetBootLogo failed: %r\n", Status));
+    }
   }
 
   gBS->SetWatchdogTimer (0x0000, 0x0000, 0x0000, NULL);
@@ -1200,7 +1244,10 @@ BootManagerMenuEntry (
                         BootManagerMenuAppStrings,
                         NULL
                         );
-  ASSERT (gStringPackHandle != NULL);
+  if (gStringPackHandle == NULL) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] HiiAddPackages failed\n"));
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   //
   // Connect all prior to entering the platform setup menu.
@@ -1211,6 +1258,10 @@ BootManagerMenuEntry (
   BootOption = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
   DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu options=%u ConIn=%p ConOut=%p\n",
     BootOptionCount, gST->ConIn, gST->ConOut));
+  if ((BootOption == NULL) || (BootOptionCount == 0)) {
+    HiiRemovePackages (gStringPackHandle);
+    return EFI_NOT_FOUND;
+  }
 
   if (!mModeInitialized) {
     //
@@ -1265,14 +1316,21 @@ BootManagerMenuEntry (
   }
 
   //
-  // Set back to conventional setup resolution
-  //
-  BdsSetConsoleMode (TRUE);
-
-  //
   // Initialize Boot menu data
   //
+  ZeroMem (&BootMenuData, sizeof (BootMenuData));
   Status = InitializeBootMenuData (BootOption, BootOptionCount, &BootMenuData);
+  if (EFI_ERROR (Status) || (BootMenuData.ItemCount == 0)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] No visible boot options: %r count=%u\n", Status, BootMenuData.ItemCount));
+    if (BootMenuData.PtrTokens != NULL) {
+      FreePool (BootMenuData.PtrTokens);
+    }
+
+    EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);
+    HiiRemovePackages (gStringPackHandle);
+    return EFI_NOT_FOUND;
+  }
+
   //
   // According to boot menu data to draw boot popup menu
   //
@@ -1327,9 +1385,7 @@ BootManagerMenuEntry (
         TimerEvent = NULL;
 
         gST->ConOut->ClearScreen (gST->ConOut);
-        BdsSetConsoleMode (FALSE);
         BootFromOptionIndex (BootOption, FirstRawIndex);
-        BdsSetConsoleMode (TRUE);
         DrawBootPopupMenu (&BootMenuData);
         continue;
       }
@@ -1361,12 +1417,15 @@ BootManagerMenuEntry (
               break;
 
             case SCAN_ESC:
+            case SCAN_F2:
+              gST->ConOut->ClearScreen (gST->ConOut);
+              LaunchSetup ();
+              DrawBootPopupMenu (&BootMenuData);
+              break;
+
+            case SCAN_F11:
               gST->ConOut->ClearScreen (gST->ConOut);
               ExitApplication = TRUE;
-              //
-              // Set boot resolution for normal boot
-              //
-              BdsSetConsoleMode (FALSE);
               break;
 
             default:
@@ -1375,17 +1434,18 @@ BootManagerMenuEntry (
 
           break;
 
+        case 0x1B:
+          gST->ConOut->ClearScreen (gST->ConOut);
+          LaunchSetup ();
+          DrawBootPopupMenu (&BootMenuData);
+          break;
+
         case CHAR_CARRIAGE_RETURN:
           gST->ConOut->ClearScreen (gST->ConOut);
-          //
-          // Set boot resolution for normal boot
-          //
-          BdsSetConsoleMode (FALSE);
           BootFromSelectOption (BootOption, BootOptionCount, BootMenuData.SelectItem);
           //
-          // Back to boot manager menu again, set back to setup resolution
+          // Back to boot manager menu again
           //
-          BdsSetConsoleMode (TRUE);
           DrawBootPopupMenu (&BootMenuData);
           break;
 

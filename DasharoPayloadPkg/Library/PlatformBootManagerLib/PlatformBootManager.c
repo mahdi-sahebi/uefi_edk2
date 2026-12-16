@@ -771,41 +771,59 @@ GetFrontPageOption (
 }
 
 /**
-  Boot one hidden FV application boot option.
+  Load and start an application directly from a firmware volume.
 
-  @param[in] OptionNumber  Boot option number.
-  @param[in] FileGuid      FFS file GUID.
-  @param[in] Description   Boot option description.
+  @param[in] FileGuid  FFS file GUID.
 **/
 STATIC
 VOID
-BootFvAppOption (
-  IN UINTN          OptionNumber,
-  IN EFI_GUID       *FileGuid,
-  IN CONST CHAR16   *Description
+LaunchFvApplication (
+  IN EFI_GUID  *FileGuid
   )
 {
-  EFI_STATUS                    Status;
-  EFI_BOOT_MANAGER_LOAD_OPTION  Option;
-  EFI_DEVICE_PATH_PROTOCOL      *DevicePath;
+  EFI_STATUS                Status;
+  EFI_DEVICE_PATH_PROTOCOL  *DevicePath;
+  EFI_HANDLE                ImageHandle;
+  UINTN                     ExitDataSize;
+  CHAR16                    *ExitData;
 
-  DevicePath = FvFilePath (FileGuid);
-  Status     = EfiBootManagerInitializeLoadOption (
-                 &Option,
-                 OptionNumber,
-                 LoadOptionTypeBoot,
-                 LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_HIDDEN,
-                 (CHAR16 *)Description,
-                 DevicePath,
-                 NULL,
-                 0
+  DevicePath = NULL;
+  Status     = GetFileDevicePathFromAnyFv (
+                 FileGuid,
+                 EFI_SECTION_PE32,
+                 0,
+                 &DevicePath
                  );
-  FreePool (DevicePath);
-
-  if (!EFI_ERROR (Status)) {
-    EfiBootManagerBoot (&Option);
-    EfiBootManagerFreeLoadOption (&Option);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] Failed to find FV app %g: %r\n", FileGuid, Status));
+    return;
   }
+
+  ImageHandle = NULL;
+  Status      = gBS->LoadImage (
+                       FALSE,
+                       gImageHandle,
+                       DevicePath,
+                       NULL,
+                       0,
+                       &ImageHandle
+                       );
+  FreePool (DevicePath);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] Failed to load FV app %g: %r\n", FileGuid, Status));
+    return;
+  }
+
+  ExitData     = NULL;
+  ExitDataSize = 0;
+  Status       = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
+  if (ExitData != NULL) {
+    FreePool (ExitData);
+  }
+
+  gBS->UnloadImage (ImageHandle);
+
+  DEBUG ((DEBUG_ERROR, "[GX-BDS] FV app %g returned: %r\n", FileGuid, Status));
 }
 
 
@@ -1248,6 +1266,7 @@ PlatformBootManagerBeforeConsole (
 )
 {
   EFI_INPUT_KEY                  Esc;
+  EFI_INPUT_KEY                  F2;
   EFI_INPUT_KEY                  F12;
   EFI_INPUT_KEY                  F11;
   EFI_BOOT_MANAGER_LOAD_OPTION   BootOption;
@@ -1271,6 +1290,10 @@ PlatformBootManagerBeforeConsole (
   Esc.UnicodeChar = CHAR_NULL;
   EfiBootManagerGetBootManagerMenu (&BootOption);
   EfiBootManagerAddKeyOptionVariable (NULL, (UINT16) BootOption.OptionNumber, 0, &Esc, NULL);
+
+  F2.ScanCode    = SCAN_F2;
+  F2.UnicodeChar = CHAR_NULL;
+  EfiBootManagerAddKeyOptionVariable (NULL, (UINT16) BootOption.OptionNumber, 0, &F2, NULL);
 
   //
   // Map F12 to Boot Device List menu
@@ -2632,24 +2655,14 @@ PlatformBootManagerAfterConsole (
   }
 
   //
-  // Automatically show the boot device list. It boots the first bootable
-  // device after PcdPlatformBootTimeOut expires. If the user leaves the list
-  // with ESC, fall back to the Dasharo front page for the setup menus and the
-  // UEFI Shell.
+  // Automatically show the Dasharo boot front page. It provides the boot
+  // device list, the EDK2 setup menus and the UEFI Shell, counts down using
+  // PcdPlatformBootTimeOut and boots the first bootable device.
   //
   if (!mFastBoot && !mQuietBoot && !FUMEnabled) {
-    DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch boot device list\n"));
-    BootFvAppOption (
-      GetBootManagerMenuAppOption (),
-      &mBootMenuFile,
-      L"UEFI BootManagerMenuApp"
-      );
-    DEBUG ((DEBUG_ERROR, "[GX-BDS] boot device list returned\n"));
-    BootFvAppOption (
-      GetFrontPageOption (),
-      (EFI_GUID *)PcdGetPtr (PcdFrontPageFile),
-      L"UEFI Front Page"
-      );
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch front page\n"));
+    LaunchFvApplication ((EFI_GUID *)PcdGetPtr (PcdFrontPageFile));
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] front page returned\n"));
   }
 }
 
