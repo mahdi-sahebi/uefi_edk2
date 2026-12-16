@@ -179,7 +179,7 @@ DrawFrontPage (
 
   Row++;
   PrintCentered (Row++, L"Up/Down: select   ENTER: confirm", Columns, EFI_LIGHTGRAY | EFI_BACKGROUND_BLACK);
-  PrintCentered (Row++, L"F12: Boot Menu   ESC: UEFI Settings", Columns, EFI_LIGHTGRAY | EFI_BACKGROUND_BLACK);
+  PrintCentered (Row++, L"F12: Boot Menu   ESC/F2: UEFI Settings", Columns, EFI_LIGHTGRAY | EFI_BACKGROUND_BLACK);
 
   if (mTimerActive) {
     UnicodeSPrint (
