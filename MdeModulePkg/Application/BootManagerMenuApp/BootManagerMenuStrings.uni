@@ -14,11 +14,11 @@
 #string STR_BOOT_POPUP_MENU_TITLE_STRING  #language    en-US    "Please select boot device:"
                                           #language    fr-FR    "Please select boot device:"
 
-#string STR_BOOT_POPUP_MENU_HELP1_STRING  #language    en-US    "↑ and ↓ to move selection"
-                                          #language    fr-FR    "↑ and ↓ to move selection"
+#string STR_BOOT_POPUP_MENU_HELP1_STRING  #language    en-US    "Up/Down: select   ENTER: boot"
+                                          #language    fr-FR    "Haut/Bas: selection   ENTREE: demarrer"
 
-#string STR_BOOT_POPUP_MENU_HELP2_STRING  #language    en-US    "ENTER to select boot device"
-                                          #language    fr-FR    "ENTER to select boot device"
+#string STR_BOOT_POPUP_MENU_HELP2_STRING  #language    en-US    "F3: Shell   ESC/F2: EDK2 Menu"
+                                          #language    fr-FR    "F3: Shell   ECHAP/F2: Menu EDK2"
 
-#string STR_BOOT_POPUP_MENU_HELP3_STRING  #language    en-US    "ESC/F2: UEFI Settings   F11: Boot Front Page"
-                                          #language    fr-FR    "ESC/F2: UEFI Settings   F11: Boot Front Page"
+#string STR_BOOT_POPUP_MENU_HELP3_STRING  #language    en-US    "F5: Restart   F6: Shutdown   F11: Boot Front Page"
+                                          #language    fr-FR    "F5: Redemarrer   F6: Arreter   F11: Page d'accueil"

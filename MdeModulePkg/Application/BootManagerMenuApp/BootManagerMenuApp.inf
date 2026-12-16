@@ -41,8 +41,10 @@
   PcdLib
   PrintLib
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   UefiApplicationEntryPoint
   UefiBootManagerLib
+  DxeServicesLib
 
 [Guids]
 

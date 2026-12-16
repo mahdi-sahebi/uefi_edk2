@@ -2655,12 +2655,14 @@ PlatformBootManagerAfterConsole (
   }
 
   //
-  // Automatically show the Dasharo boot front page. It provides the boot
-  // device list, the EDK2 setup menus and the UEFI Shell, counts down using
-  // PcdPlatformBootTimeOut and boots the first bootable device.
+  // Automatically show the boot device list. It highlights the first device
+  // and boots it when the countdown expires. If the list returns (for example
+  // after F11), fall back to the Dasharo front page.
   //
   if (!mFastBoot && !mQuietBoot && !FUMEnabled) {
-    DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch front page\n"));
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] auto-launch boot list\n"));
+    LaunchFvApplication (&mBootMenuFile);
+    DEBUG ((DEBUG_ERROR, "[GX-BDS] boot list returned\n"));
     LaunchFvApplication ((EFI_GUID *)PcdGetPtr (PcdFrontPageFile));
     DEBUG ((DEBUG_ERROR, "[GX-BDS] front page returned\n"));
   }

@@ -277,7 +277,7 @@ InitializeBootMenuScreen (
     BootMenuData->ScrollBarControl.HasScrollBar       = FALSE;
     BootMenuData->ScrollBarControl.ItemCountPerScreen = BootMenuData->ItemCount;
     BootMenuData->ScrollBarControl.FirstItem          = 0;
-    BootMenuData->ScrollBarControl.LastItem           = BootMenuData->ItemCount - 1;
+    BootMenuData->ScrollBarControl.LastItem           = (BootMenuData->ItemCount > 0) ? (BootMenuData->ItemCount - 1) : 0;
   }
 
   BootMenuData->MenuScreen.StartCol = (Column -  BootMenuData->MenuScreen.Width) / 2;
@@ -311,6 +311,11 @@ IsBootManagerMenu (
   return (BOOLEAN)(!EFI_ERROR (Status) && (BootOption->OptionNumber == BootManagerMenu.OptionNumber));
 }
 
+BOOLEAN
+IsFvFileBootOption (
+  IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOption
+  );
+
 /**
   Return whether to ignore the boot option.
 
@@ -327,6 +332,10 @@ IgnoreBootOption (
   EFI_STATUS                Status;
   EFI_DEVICE_PATH_PROTOCOL  *ImageDevicePath;
 
+  if ((BootOption == NULL) || (BootOption->FilePath == NULL)) {
+    return TRUE;
+  }
+
   //
   // Ignore myself.
   //
@@ -339,10 +348,11 @@ IgnoreBootOption (
   }
 
   //
-  // Do not ignore Boot Manager Menu.
+  // Only show real boot devices in the boot list. Firmware volume
+  // applications such as Shell and UiApp are accessed by shortcuts.
   //
-  if (IsBootManagerMenu (BootOption)) {
-    return FALSE;
+  if (IsFvFileBootOption (BootOption)) {
+    return TRUE;
   }
 
   //
@@ -369,6 +379,10 @@ IsFvFileBootOption (
   )
 {
   EFI_DEVICE_PATH_PROTOCOL  *Node;
+
+  if (BootOption->FilePath == NULL) {
+    return FALSE;
+  }
 
   Node = BootOption->FilePath;
   while (!IsDevicePathEnd (Node)) {
@@ -496,6 +510,112 @@ ClearBootCountdown (
 
   Buffer[Index] = L'\0';
   PrintStringAt (0, (Row > 0) ? (Row - 1) : 0, Buffer);
+}
+
+/**
+  Map a visible menu item to its index in the raw boot option array.
+
+  @param  BootOptions      Pointer to the boot option array.
+  @param  BootOptionCount  Number of boot options.
+  @param  SelectItem       Visible menu item index.
+
+  @return Raw boot option index, or -1 when the item is not visible.
+**/
+INTN
+GetRawIndexForItem (
+  IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
+  IN   UINTN                         BootOptionCount,
+  IN   UINTN                         SelectItem
+  )
+{
+  UINTN  Index;
+  UINTN  VisibleIndex;
+
+  VisibleIndex = 0;
+  for (Index = 0; Index < BootOptionCount; Index++) {
+    if (IgnoreBootOption (&BootOptions[Index])) {
+      continue;
+    }
+
+    if (BootOptions[Index].Description == NULL) {
+      continue;
+    }
+
+    if (VisibleIndex++ == SelectItem) {
+      return (INTN)Index;
+    }
+  }
+
+  return -1;
+}
+
+/**
+  Stop the automatic boot timer and clear its countdown line.
+
+  @param  TimerEvent  Timer event to cancel, may point to NULL.
+**/
+VOID
+StopBootCountdown (
+  IN OUT EFI_EVENT  *TimerEvent
+  )
+{
+  if (*TimerEvent != NULL) {
+    gBS->SetTimer (*TimerEvent, TimerCancel, 0);
+    gBS->CloseEvent (*TimerEvent);
+    *TimerEvent = NULL;
+  }
+
+  ClearBootCountdown ();
+}
+
+/**
+  Start or restart the automatic boot timer for the selected item.
+
+  @param  TimerEvent       Receives the new timer event.
+  @param  Timeout          Receives the countdown value.
+  @param  BootOptions      Pointer to the boot option array.
+  @param  BootOptionCount  Number of boot options.
+  @param  SelectItem       Currently highlighted visible menu item.
+**/
+VOID
+StartBootCountdown (
+  OUT EFI_EVENT                     *TimerEvent,
+  OUT UINT16                        *Timeout,
+  IN  EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
+  IN  UINTN                         BootOptionCount,
+  IN  UINTN                         SelectItem
+  )
+{
+  EFI_STATUS  Status;
+  INTN        RawIndex;
+
+  *TimerEvent = NULL;
+  *Timeout    = PcdGet16 (PcdPlatformBootTimeOut);
+  if ((*Timeout == 0) || (*Timeout == 0xFFFF)) {
+    return;
+  }
+
+  RawIndex = GetRawIndexForItem (BootOptions, BootOptionCount, SelectItem);
+  if (RawIndex < 0) {
+    return;
+  }
+
+  Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, TimerEvent);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] Create timer failed: %r\n", Status));
+    *TimerEvent = NULL;
+    return;
+  }
+
+  Status = gBS->SetTimer (*TimerEvent, TimerPeriodic, EFI_TIMER_PERIOD_SECONDS (1));
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] Set timer failed: %r\n", Status));
+    gBS->CloseEvent (*TimerEvent);
+    *TimerEvent = NULL;
+    return;
+  }
+
+  PrintBootCountdown (*Timeout, &BootOptions[RawIndex]);
 }
 
 /**
@@ -922,22 +1042,15 @@ BootFromSelectOption (
   IN   UINTN                         SelectItem
   )
 {
-  UINTN  ItemNum;
-  UINTN  Index;
+  INTN  RawIndex;
 
   if (BootOptions == NULL) {
     return;
   }
 
-  for (ItemNum = 0, Index = 0; Index < BootOptionCount; Index++) {
-    if (IgnoreBootOption (&BootOptions[Index])) {
-      continue;
-    }
-
-    if (ItemNum++ == SelectItem) {
-      BootFromOptionIndex (BootOptions, Index);
-      break;
-    }
+  RawIndex = GetRawIndexForItem (BootOptions, BootOptionCount, SelectItem);
+  if (RawIndex >= 0) {
+    BootFromOptionIndex (BootOptions, (UINTN)RawIndex);
   }
 }
 
@@ -964,6 +1077,84 @@ LaunchSetup (
   EfiBootManagerBoot (&BootManagerMenu);
   DEBUG ((DEBUG_ERROR, "[GX-MENU] Setup returned status=%r\n", BootManagerMenu.Status));
   EfiBootManagerFreeLoadOption (&BootManagerMenu);
+}
+
+STATIC CONST EFI_GUID  mShellFileGuid = {
+  0x7c04a583, 0x9e3e, 0x4f1c, { 0xad, 0x65, 0xe0, 0x52, 0x68, 0xd0, 0xb4, 0xd1 }
+};
+
+/**
+  Launch the UEFI Shell from its registered boot option, or directly from the
+  firmware volume if no boot option is present.
+**/
+STATIC
+VOID
+LaunchShell (
+  IN EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
+  IN UINTN                         BootOptionCount
+  )
+{
+  EFI_STATUS                Status;
+  EFI_HANDLE                ImageHandle;
+  EFI_DEVICE_PATH_PROTOCOL  *DevicePath;
+  UINTN                     Index;
+  INTN                      RawIndex;
+
+  RawIndex = -1;
+  for (Index = 0; Index < BootOptionCount; Index++) {
+    if ((BootOptions[Index].Description != NULL) &&
+        (StrCmp (BootOptions[Index].Description, L"UEFI Shell") == 0) &&
+        IsFvFileBootOption (&BootOptions[Index]))
+    {
+      RawIndex = (INTN)Index;
+      break;
+    }
+  }
+
+  if (RawIndex >= 0) {
+    BootFromOptionIndex (BootOptions, (UINTN)RawIndex);
+    return;
+  }
+
+  DevicePath = NULL;
+  Status     = GetFileDevicePathFromAnyFv (&mShellFileGuid, EFI_SECTION_PE32, 0, &DevicePath);
+  if (EFI_ERROR (Status) || (DevicePath == NULL)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] Shell not found in FV: %r\n", Status));
+    return;
+  }
+
+  ImageHandle = NULL;
+  Status      = gBS->LoadImage (FALSE, gImageHandle, DevicePath, NULL, 0, &ImageHandle);
+  FreePool (DevicePath);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] Shell load failed: %r\n", Status));
+    return;
+  }
+
+  DEBUG ((DEBUG_ERROR, "[GX-MENU] Launch direct FV Shell\n"));
+  Status = gBS->StartImage (ImageHandle, NULL, NULL);
+  DEBUG ((DEBUG_ERROR, "[GX-MENU] Shell returned status=%r\n", Status));
+  gBS->UnloadImage (ImageHandle);
+}
+
+/**
+  Restart or shut down the platform.
+
+  @param  Shutdown  TRUE for shutdown, FALSE for restart.
+**/
+STATIC
+VOID
+ResetPlatform (
+  IN BOOLEAN  Shutdown
+  )
+{
+  gRT->ResetSystem (
+         Shutdown ? EfiResetShutdown : EfiResetCold,
+         EFI_SUCCESS,
+         0,
+         NULL
+         );
+  DEBUG ((DEBUG_ERROR, "[GX-MENU] %a returned\n", Shutdown ? "Shutdown" : "Restart"));
 }
 
 /**
@@ -1219,8 +1410,7 @@ BootManagerMenuEntry (
   EFI_EVENT                        TimerEvent;
   EFI_EVENT                        WaitEvents[2];
   UINT16                           Timeout;
-  INTN                             FirstItem;
-  UINTN                            FirstRawIndex;
+  INTN                             RawIndex;
 
   DEBUG ((DEBUG_ERROR, "[GX-MENU] entry\n"));
 
@@ -1320,15 +1510,19 @@ BootManagerMenuEntry (
   //
   ZeroMem (&BootMenuData, sizeof (BootMenuData));
   Status = InitializeBootMenuData (BootOption, BootOptionCount, &BootMenuData);
-  if (EFI_ERROR (Status) || (BootMenuData.ItemCount == 0)) {
-    DEBUG ((DEBUG_ERROR, "[GX-MENU] No visible boot options: %r count=%u\n", Status, BootMenuData.ItemCount));
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] Initialize menu failed: %r\n", Status));
     if (BootMenuData.PtrTokens != NULL) {
       FreePool (BootMenuData.PtrTokens);
     }
 
     EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);
     HiiRemovePackages (gStringPackHandle);
-    return EFI_NOT_FOUND;
+    return Status;
+  }
+
+  if (BootMenuData.ItemCount == 0) {
+    DEBUG ((DEBUG_ERROR, "[GX-MENU] No visible boot devices\n"));
   }
 
   //
@@ -1338,28 +1532,14 @@ BootManagerMenuEntry (
   DEBUG ((DEBUG_ERROR, "[EDK2-DIAG] Boot menu ready options=%u\n", BootMenuData.ItemCount));
 
   //
-  // Set up the automatic boot timeout. Only real boot devices are eligible;
-  // firmware volume applications such as the UEFI Shell are skipped.
+  // Start the automatic boot countdown for the highlighted boot device.
   //
-  Timeout    = PcdGet16 (PcdPlatformBootTimeOut);
-  FirstItem  = GetFirstDeviceItemIndex (BootOption, BootOptionCount, &FirstRawIndex);
   TimerEvent = NULL;
-  if ((Timeout > 0) && (FirstItem >= 0)) {
-    if (FirstItem > 0) {
-      BootMenuSelectItem ((UINTN)FirstItem, &BootMenuData);
-    }
-
-    Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, NULL, NULL, &TimerEvent);
-    if (!EFI_ERROR (Status)) {
-      gBS->SetTimer (TimerEvent, TimerPeriodic, EFI_TIMER_PERIOD_SECONDS (1));
-      PrintBootCountdown (Timeout, &BootOption[FirstRawIndex]);
-    } else {
-      TimerEvent = NULL;
-    }
-  }
+  Timeout    = 0;
+  StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
 
   //
-  // check user input to determine want to re-draw or boot from user selected item
+  // Check user input to determine whether to redraw or boot the selected item.
   //
   ExitApplication = FALSE;
   while (!ExitApplication) {
@@ -1376,54 +1556,88 @@ BootManagerMenuEntry (
         Timeout--;
       }
 
-      if (Timeout == 0) {
-        PrintBootCountdown (0, &BootOption[FirstRawIndex]);
-        gBS->Stall (500000);
-
-        gBS->SetTimer (TimerEvent, TimerCancel, 0);
-        gBS->CloseEvent (TimerEvent);
-        TimerEvent = NULL;
-
-        gST->ConOut->ClearScreen (gST->ConOut);
-        BootFromOptionIndex (BootOption, FirstRawIndex);
-        DrawBootPopupMenu (&BootMenuData);
+      RawIndex = GetRawIndexForItem (BootOption, BootOptionCount, BootMenuData.SelectItem);
+      if (RawIndex < 0) {
+        StopBootCountdown (&TimerEvent);
         continue;
       }
 
-      PrintBootCountdown (Timeout, &BootOption[FirstRawIndex]);
+      if (Timeout == 0) {
+        PrintBootCountdown (0, &BootOption[RawIndex]);
+        gBS->Stall (500000);
+        StopBootCountdown (&TimerEvent);
+
+        gST->ConOut->ClearScreen (gST->ConOut);
+        BootFromOptionIndex (BootOption, (UINTN)RawIndex);
+        DrawBootPopupMenu (&BootMenuData);
+        StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
+        continue;
+      }
+
+      PrintBootCountdown (Timeout, &BootOption[RawIndex]);
       continue;
     }
 
     Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
     if (!EFI_ERROR (Status)) {
-      if (TimerEvent != NULL) {
-        gBS->SetTimer (TimerEvent, TimerCancel, 0);
-        gBS->CloseEvent (TimerEvent);
-        TimerEvent = NULL;
-        ClearBootCountdown ();
-      }
-
       switch (Key.UnicodeChar) {
         case CHAR_NULL:
           switch (Key.ScanCode) {
             case SCAN_UP:
-              SelectItem = BootMenuData.SelectItem == 0 ? BootMenuData.ItemCount - 1 : BootMenuData.SelectItem - 1;
-              BootMenuSelectItem (SelectItem, &BootMenuData);
-              break;
-
             case SCAN_DOWN:
-              SelectItem = BootMenuData.SelectItem == BootMenuData.ItemCount - 1 ? 0 : BootMenuData.SelectItem + 1;
-              BootMenuSelectItem (SelectItem, &BootMenuData);
+              if (BootMenuData.ItemCount > 0) {
+                if (Key.ScanCode == SCAN_UP) {
+                  SelectItem = BootMenuData.SelectItem == 0 ? BootMenuData.ItemCount - 1 : BootMenuData.SelectItem - 1;
+                } else {
+                  SelectItem = BootMenuData.SelectItem == BootMenuData.ItemCount - 1 ? 0 : BootMenuData.SelectItem + 1;
+                }
+
+                BootMenuSelectItem (SelectItem, &BootMenuData);
+                if (TimerEvent != NULL) {
+                  RawIndex = GetRawIndexForItem (BootOption, BootOptionCount, BootMenuData.SelectItem);
+                  if (RawIndex >= 0) {
+                    PrintBootCountdown (Timeout, &BootOption[RawIndex]);
+                  }
+                }
+              }
+
               break;
 
             case SCAN_ESC:
             case SCAN_F2:
+              StopBootCountdown (&TimerEvent);
               gST->ConOut->ClearScreen (gST->ConOut);
               LaunchSetup ();
               DrawBootPopupMenu (&BootMenuData);
+              StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
+              break;
+
+            case SCAN_F3:
+              StopBootCountdown (&TimerEvent);
+              gST->ConOut->ClearScreen (gST->ConOut);
+              LaunchShell (BootOption, BootOptionCount);
+              DrawBootPopupMenu (&BootMenuData);
+              StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
+              break;
+
+            case SCAN_F5:
+              StopBootCountdown (&TimerEvent);
+              gST->ConOut->ClearScreen (gST->ConOut);
+              ResetPlatform (FALSE);
+              DrawBootPopupMenu (&BootMenuData);
+              StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
+              break;
+
+            case SCAN_F6:
+              StopBootCountdown (&TimerEvent);
+              gST->ConOut->ClearScreen (gST->ConOut);
+              ResetPlatform (TRUE);
+              DrawBootPopupMenu (&BootMenuData);
+              StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
               break;
 
             case SCAN_F11:
+              StopBootCountdown (&TimerEvent);
               gST->ConOut->ClearScreen (gST->ConOut);
               ExitApplication = TRUE;
               break;
@@ -1435,18 +1649,25 @@ BootManagerMenuEntry (
           break;
 
         case 0x1B:
+          StopBootCountdown (&TimerEvent);
           gST->ConOut->ClearScreen (gST->ConOut);
           LaunchSetup ();
           DrawBootPopupMenu (&BootMenuData);
+          StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
           break;
 
         case CHAR_CARRIAGE_RETURN:
-          gST->ConOut->ClearScreen (gST->ConOut);
-          BootFromSelectOption (BootOption, BootOptionCount, BootMenuData.SelectItem);
-          //
-          // Back to boot manager menu again
-          //
-          DrawBootPopupMenu (&BootMenuData);
+          if (BootMenuData.ItemCount > 0) {
+            StopBootCountdown (&TimerEvent);
+            gST->ConOut->ClearScreen (gST->ConOut);
+            BootFromSelectOption (BootOption, BootOptionCount, BootMenuData.SelectItem);
+            //
+            // Back to boot manager menu again
+            //
+            DrawBootPopupMenu (&BootMenuData);
+            StartBootCountdown (&TimerEvent, &Timeout, BootOption, BootOptionCount, BootMenuData.SelectItem);
+          }
+
           break;
 
         default:
@@ -1455,10 +1676,7 @@ BootManagerMenuEntry (
     }
   }
 
-  if (TimerEvent != NULL) {
-    gBS->SetTimer (TimerEvent, TimerCancel, 0);
-    gBS->CloseEvent (TimerEvent);
-  }
+  StopBootCountdown (&TimerEvent);
 
   EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);
   FreePool (BootMenuData.PtrTokens);

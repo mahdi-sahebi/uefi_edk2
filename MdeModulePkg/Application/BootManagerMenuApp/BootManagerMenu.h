@@ -10,9 +10,11 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #define _BOOT_MANAGER_MENU_H_
 
 #include <Uefi.h>
+#include <Pi/PiFirmwareFile.h>
 #include <Guid/MdeModuleHii.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Library/HiiLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -21,6 +23,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/DebugLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DevicePathLib.h>
+#include <Library/DxeServicesLib.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/BootLogo.h>
 #include <Protocol/SimpleTextInEx.h>
