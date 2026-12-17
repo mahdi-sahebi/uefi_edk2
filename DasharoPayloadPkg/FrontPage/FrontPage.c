@@ -179,7 +179,7 @@ DrawFrontPage (
 
   Row++;
   PrintCentered (Row++, L"Up/Down: select   ENTER: confirm", Columns, EFI_LIGHTGRAY | EFI_BACKGROUND_BLACK);
-  PrintCentered (Row++, L"F12: Boot Menu   ESC/F2: UEFI Settings", Columns, EFI_LIGHTGRAY | EFI_BACKGROUND_BLACK);
+  PrintCentered (Row++, L"F3: Shell   F12: Boot Menu   ESC/F2: UEFI Settings", Columns, EFI_LIGHTGRAY | EFI_BACKGROUND_BLACK);
 
   if (mTimerActive) {
     UnicodeSPrint (
@@ -566,6 +566,9 @@ RunFrontPage (
         mSelectedItem = (mSelectedItem + 1) % FrontPageItemCount;
       } else if (Key.ScanCode == FixedPcdGet16 (PcdBootMenuKey)) {
         RunMenuItem (FrontPageBootMenu);
+        ResetTimeout (TimerEvent);
+      } else if (Key.ScanCode == SCAN_F3) {
+        RunMenuItem (FrontPageUefiShell);
         ResetTimeout (TimerEvent);
       } else if ((Key.ScanCode == FixedPcdGet16 (PcdSetupMenuKey)) || (Key.ScanCode == SCAN_F2)) {
         RunMenuItem (FrontPageUefiSettings);
