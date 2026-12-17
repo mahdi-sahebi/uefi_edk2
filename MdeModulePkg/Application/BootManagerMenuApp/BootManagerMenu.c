@@ -286,31 +286,6 @@ InitializeBootMenuScreen (
   return EFI_SUCCESS;
 }
 
-/**
-  This function uses check boot option is wheher setup application or no
-
-  @param   BootOption   Pointer to EFI_BOOT_MANAGER_LOAD_OPTION array.
-
-  @retval  TRUE         This boot option is setup application.
-  @retval  FALSE        This boot options isn't setup application
-
-**/
-BOOLEAN
-IsBootManagerMenu (
-  IN  EFI_BOOT_MANAGER_LOAD_OPTION  *BootOption
-  )
-{
-  EFI_STATUS                    Status;
-  EFI_BOOT_MANAGER_LOAD_OPTION  BootManagerMenu;
-
-  Status = EfiBootManagerGetBootManagerMenu (&BootManagerMenu);
-  if (!EFI_ERROR (Status)) {
-    EfiBootManagerFreeLoadOption (&BootManagerMenu);
-  }
-
-  return (BOOLEAN)(!EFI_ERROR (Status) && (BootOption->OptionNumber == BootManagerMenu.OptionNumber));
-}
-
 BOOLEAN
 IsFvFileBootOption (
   IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOption
@@ -396,47 +371,6 @@ IsFvFileBootOption (
   }
 
   return FALSE;
-}
-
-/**
-  Find the first visible boot option that is a boot device rather than an FV
-  application.
-
-  @param  BootOptions     Pointer to the boot option array.
-  @param  BootOptionCount Number of boot options.
-  @param  RawIndex        Returns the index in BootOptions.
-
-  @return Visible item index, or -1 if no boot device is available.
-**/
-INTN
-GetFirstDeviceItemIndex (
-  IN   EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
-  IN   UINTN                         BootOptionCount,
-  OUT  UINTN                         *RawIndex
-  )
-{
-  UINTN  Index;
-  UINTN  ItemIndex;
-
-  ItemIndex = 0;
-  for (Index = 0; Index < BootOptionCount; Index++) {
-    if (IgnoreBootOption (&BootOptions[Index])) {
-      continue;
-    }
-
-    if (IsFvFileBootOption (&BootOptions[Index])) {
-      ItemIndex++;
-      continue;
-    }
-
-    if (RawIndex != NULL) {
-      *RawIndex = Index;
-    }
-
-    return (INTN)ItemIndex;
-  }
-
-  return -1;
 }
 
 /**
