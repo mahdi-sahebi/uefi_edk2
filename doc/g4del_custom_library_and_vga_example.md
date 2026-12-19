@@ -1,9 +1,5 @@
 # Adding a custom EDK2 library, with a G4DEL VGA example
 
-![Visual table of contents for Adding a custom EDK2 library, with a G4DEL VGA example](../images/cards/g4del_custom_library_and_vga_example.png)
-
-*Visual summary card generated from this Markdown page; it is a navigation aid, not a board capture.*
-
 This guide explains how this repository adds and links a custom UEFI
 library, using the G4DEL early VGA breadcrumb helpers as a worked example.
 It belongs to the EDK2 repository; the companion coreboot build, serial/SOL,
